@@ -1,0 +1,65 @@
+# Sat Rescue
+Fly a robotic servicer to a broken satellite and dock with it. A ground test bench for
+rehearsing docking faults, running on QNX 8.0. Category: Robotics & Medical.
+
+    Browser <-WebSocket-> relay.js (host) <-TCP 9000-> bridge
+                                                         | MsgSend
+                                                       flight  (50 Hz: filter, fault detection, collision guard)
+                                                         | MsgSend
+                                                       world   (100 Hz: orbit motion, sensors, faults)
+
+## Levels
+1. Cadet: clean sensors.
+2. Pilot: noisy sensors, which the flight computer filters.
+3. Emergency: noise, radiation-corrupted readings, and a thruster stuck on (press F when detected).
+
+## Build and run
+QNX SDP 8.0, x86_64 virtual machine (VMware), `qcc -Vgcc_ntox86_64`.
+In a Windows command prompt after `qnxsdp-env.bat`:
+
+    build.bat
+    scp -o MACs=hmac-sha2-256 bin\world bin\flight bin\bridge bin\supervisor bin\camera bin\hog start.sh stop.sh root@192.168.208.128:~/
+
+SSH requires `-o MACs=hmac-sha2-256`. To avoid repeating the key/password prompt, add the Windows public key to `/root/.ssh/authorized_keys` on the VM.
+
+Start in a persistent QNX terminal:
+
+    ssh -o MACs=hmac-sha2-256 root@192.168.208.128
+    cd ~
+    slay -f -Q bridge vehicle_ctrl
+    sh start.sh
+
+Stop and redeploy later:
+
+    sh stop.sh
+
+Start the host relay in a second Windows terminal:
+
+    cd /d C:\sat-rescue
+    node host\relay.js 192.168.208.128 .
+
+Open http://localhost:8080.
+
+## Chaos lab
+- **K** kills the camera process. flight is told by the kernel (disconnect pulse); supervisor restarts it after a deliberate 1.5 s.
+- **O** starts CPU-bound processes at priority 10 for 20 s.
+- **P** switches flight between priority 40 (protected) and 10 (flat). Run O in each mode and compare the measured misses.
+
+## QNX-specific APIs
+| API | File |
+|---|---|
+| name_attach, ConnectAttach, SIGEV_PULSE_INIT, timer pulses, SCHED_FIFO priority | backend/common/rt.h |
+| MsgReceive, MsgReply, MsgError | backend/world/world.c, backend/flight/flight.c |
+| name_open, MsgSend | backend/flight/flight.c, backend/bridge/bridge.c |
+| MsgSendPulse (heartbeat) | backend/camera/camera.c |
+| _PULSE_CODE_DISCONNECT (death detection) | backend/flight/flight.c |
+| posix_spawn, waitpid, kill (restart, chaos) | backend/supervisor/supervisor.c |
+
+## Simplifications
+Motion uses the Clohessy-Wiltshire equations with the orbital rate multiplied by 5 so drift is visible.
+No attitude (rotation) control yet. Faults are scripted. Docking limits are chosen for play.
+The collision guard watches speed toward the port only. Not flight software.
+
+three.js (MIT) is included in web/vendor with its licence.
+
+Saira font (SIL OFL) is included in web/vendor with its licence.

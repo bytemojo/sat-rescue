@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sat Rescue</title>
+<style>
+  * { box-sizing:border-box; margin:0 }
+  body { background:#000; color:#e6eefc; font:13px/1.5 system-ui,sans-serif; overflow:hidden }
+  canvas { display:block }
+  .box { position:fixed; background:#04101fb8; border:0; border-top:1px solid #4aa8ff77; border-radius:0; padding:10px 14px; font-variant-numeric:tabular-nums }
+  #badge { top:12px; left:12px; font-weight:700; letter-spacing:.08em }
+  #levels { top:62px; left:12px }
+  button { background:none; color:#8b9ab8; border:1px solid #243049; border-radius:5px; padding:4px 10px; cursor:pointer; font:inherit }
+  button.on { color:#04121a; background:#4fe0d0; border-color:#4fe0d0; font-weight:700 }
+  #nav { bottom:12px; left:12px; min-width:270px }
+  #qnx { top:12px; right:12px; min-width:250px }
+  dl { display:grid; grid-template-columns:1fr auto; gap:1px 18px } dt { color:#8b9ab8 } dd { text-align:right }
+  h2 { font-size:11px; letter-spacing:.14em; color:#8b9ab8; text-transform:uppercase; margin-bottom:4px }
+  #alert { position:fixed; top:14px; left:50%; transform:translateX(-50%); text-align:center; font-weight:700; font-size:17px; color:#ffb23f; white-space:pre; text-shadow:0 0 6px #000 }
+  #result { position:fixed; top:36%; width:100%; text-align:center; font-size:30px; font-weight:800; white-space:pre-line; text-shadow:0 0 10px #000 }
+  #chaos { top:224px; right:12px; width:262px; font-size:12px }
+  body.menu .box, body.menu #cam, body.menu #keys, body.menu #aim { display:none }
+  #chaos button { margin:2px 0; width:100%; text-align:left; color:#e6eefc }
+  #cam { position:fixed; right:12px; bottom:188px; color:#39d98a; font-weight:700 }
+  #cam.off { color:#ff4d5e }
+  table { width:100%; border-collapse:collapse; margin-top:6px } td,th { text-align:right; font-weight:400; padding:0 2px } th { color:#8b9ab8 } td:first-child,th:first-child { text-align:left }
+  #aim { position:fixed; right:12px; bottom:12px; padding:8px }
+  #keys { position:fixed; bottom:12px; left:50%; transform:translateX(-50%); color:#8b9ab8; text-align:center; white-space:nowrap; font-size:12px; text-shadow:0 0 6px #000 }
+  @font-face { font-family:Saira; font-weight:300; src:url(vendor/saira-latin-300-normal.woff2) }
+  @font-face { font-family:Saira; font-weight:500; src:url(vendor/saira-latin-500-normal.woff2) }
+  @font-face { font-family:Saira; font-weight:800; src:url(vendor/saira-latin-800-normal.woff2) }
+  body, button { font-family:Saira, system-ui, sans-serif }
+  #menu { position:fixed; inset:0; z-index:5; overflow:hidden;
+    background:linear-gradient(90deg, #020814f2 0%, #04142ab8 36%, #0a2a4a40 62%, #02081466 100%),
+      linear-gradient(0deg, #020814 0%, #02081400 26%, #02081400 80%, #020814cc 100%) }
+  #logo { position:absolute; left:6vw; top:9vh; color:#eef6ff; text-shadow:0 0 18px #4aa8ff66 }
+  #logo b { display:block; font-weight:800; font-size:clamp(38px,6.2vw,82px); letter-spacing:.14em; line-height:1; white-space:nowrap }
+  #logo i { display:block; height:2px; margin:10px 0 8px; background:linear-gradient(90deg,#fff,#4aa8ff 55%,transparent) }
+  #logo span { font-weight:300; font-size:clamp(11px,1.2vw,15px); letter-spacing:.62em; color:#9cc8ee }
+  #panel { position:absolute; left:4.5vw; top:34vh; width:440px }
+  #menu button { position:relative; display:block; width:440px; height:60px; margin:0 0 -8px; text-align:left; background:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A//www.w3.org/2000/svg%27%20width%3D%27440%27%20height%3D%2760%27%20viewBox%3D%270%200%20440%2060%27%3E%3Cpath%20d%3D%27M2%2014%20L14%202%20H112%20L124%2010%20H316%20L328%202%20H426%20L438%2014%20V38%20L426%2050%20H328%20L316%2058%20H124%20L112%2050%20H14%20L2%2038%20Z%27%20fill%3D%27%231a4a78%27%20fill-opacity%3D%27.38%27%20stroke%3D%27%234f93c8%27%20stroke-width%3D%271.5%27/%3E%3Cpath%20d%3D%27M20%2018%20V34%20M420%2018%20V34%27%20stroke%3D%27%234f93c8%27%20stroke-width%3D%273%27/%3E%3C/svg%3E") 0 0/100% 100% no-repeat; border:0; border-radius:0; cursor:pointer;
+    padding:0 30px 0 44px; font-size:19px; font-weight:500; letter-spacing:.06em; color:#8fd0f7; white-space:nowrap; outline:none; transition:filter .15s, color .15s }
+  #menu button small { font-weight:300; font-size:12px; margin-left:12px; color:#8aa6c4; letter-spacing:.03em }
+  #menu button:hover, #menu button:focus { z-index:1; color:#fff; background-image:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A//www.w3.org/2000/svg%27%20width%3D%27440%27%20height%3D%2760%27%20viewBox%3D%270%200%20440%2060%27%3E%3Cpath%20d%3D%27M2%2014%20L14%202%20H112%20L124%2010%20H316%20L328%202%20H426%20L438%2014%20V38%20L426%2050%20H328%20L316%2058%20H124%20L112%2050%20H14%20L2%2038%20Z%27%20fill%3D%27%23e8792b%27%20fill-opacity%3D%27.88%27%20stroke%3D%27%23ffd0a6%27%20stroke-width%3D%271.5%27/%3E%3Cpath%20d%3D%27M20%2018%20V34%20M420%2018%20V34%27%20stroke%3D%27%23ffffff%27%20stroke-width%3D%273%27/%3E%3C/svg%3E"); filter:drop-shadow(0 0 10px #e8792b99); text-shadow:0 0 8px #0006 }
+  #menu button:hover small, #menu button:focus small { color:#fff1e4 }
+  #wheel { position:absolute; left:50%; top:50%; width:640px; height:400px; margin:-222px 0 0 -320px; background:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A//www.w3.org/2000/svg%27%20width%3D%27640%27%20height%3D%27400%27%20viewBox%3D%270%200%20640%20400%27%3E%3Cg%20fill%3D%27none%27%20stroke%3D%27%236fc4ff%27%3E%3Ccircle%20cx%3D%27320%27%20cy%3D%27200%27%20r%3D%27198%27%20stroke-opacity%3D%27.22%27/%3E%3Ccircle%20cx%3D%27320%27%20cy%3D%27200%27%20r%3D%27184%27%20stroke-opacity%3D%27.10%27%20stroke-width%3D%2710%27/%3E%3Ccircle%20cx%3D%27320%27%20cy%3D%27200%27%20r%3D%2738%27%20stroke-opacity%3D%27.8%27%20stroke-width%3D%272%27/%3E%3C/g%3E%3Ccircle%20cx%3D%27320%27%20cy%3D%27200%27%20r%3D%2726%27%20fill%3D%27%23031326%27/%3E%3Cpath%20d%3D%27M320%20130%20l8%2010%20h-16z%20M320%20270%20l8%20-10%20h-16z%20M286%20200%20l8%20-8%20v16z%20M354%20200%20l-8%20-8%20v16z%27%20fill%3D%27%236fc4ff%27%20fill-opacity%3D%27.7%27/%3E%3C/svg%3E") no-repeat }
+  #menu #wheel button { position:absolute; margin:0; padding:0; text-align:center; font-size:19px; line-height:1.25 }
+  #menu #wheel button small { display:block; margin:2px 0 0; color:#cfe6ff }
+  #menu #wheel .top { left:170px; top:14px; padding-bottom:18px }
+  #menu #wheel .bottom { left:170px; top:274px; padding-top:18px }
+  #menu #wheel .left { left:40px; top:125px; padding-right:40px }
+  #menu #wheel .right { left:364px; top:125px; padding-left:40px }
+  #menu #wheel .back { left:170px; top:406px }
+  #menu.wheeled #logo, #menu.wheeled #panel, #wheel[hidden] { display:none }
+  #menu.wheeled { background:radial-gradient(circle at 50% 48%, #0b3a63cc 0%, #04142ad9 34%, #020814f7 75%) }
+  #menu #wheel .top { width:300px; height:112px; background:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A//www.w3.org/2000/svg%27%20width%3D%27300%27%20height%3D%27112%27%20viewBox%3D%270%200%20300%20112%27%3E%3Cpath%20d%3D%27M2%202%20H298%20L242%20110%20H204%20L184%2092%20H116%20L96%20110%20H58%20Z%27%20fill%3D%27%231c6db0%27%20fill-opacity%3D%27.45%27%20stroke%3D%27%236fc4ff%27%20stroke-width%3D%271.5%27/%3E%3C/svg%3E") 0 0/100% 100% no-repeat }
+  #menu #wheel .top:hover, #menu #wheel .top:focus { background-image:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A//www.w3.org/2000/svg%27%20width%3D%27300%27%20height%3D%27112%27%20viewBox%3D%270%200%20300%20112%27%3E%3Cpath%20d%3D%27M2%202%20H298%20L242%20110%20H204%20L184%2092%20H116%20L96%20110%20H58%20Z%27%20fill%3D%27%23e8792b%27%20fill-opacity%3D%27.9%27%20stroke%3D%27%23ffd0a6%27%20stroke-width%3D%271.5%27/%3E%3C/svg%3E") }
+  #menu #wheel .bottom { width:300px; height:112px; background:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A//www.w3.org/2000/svg%27%20width%3D%27300%27%20height%3D%27112%27%20viewBox%3D%270%200%20300%20112%27%3E%3Cpath%20d%3D%27M58%202%20H96%20L116%2020%20H184%20L204%202%20H242%20L298%20110%20H2%20Z%27%20fill%3D%27%231c6db0%27%20fill-opacity%3D%27.45%27%20stroke%3D%27%236fc4ff%27%20stroke-width%3D%271.5%27/%3E%3C/svg%3E") 0 0/100% 100% no-repeat }
+  #menu #wheel .bottom:hover, #menu #wheel .bottom:focus { background-image:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A//www.w3.org/2000/svg%27%20width%3D%27300%27%20height%3D%27112%27%20viewBox%3D%270%200%20300%20112%27%3E%3Cpath%20d%3D%27M58%202%20H96%20L116%2020%20H184%20L204%202%20H242%20L298%20110%20H2%20Z%27%20fill%3D%27%23e8792b%27%20fill-opacity%3D%27.9%27%20stroke%3D%27%23ffd0a6%27%20stroke-width%3D%271.5%27/%3E%3C/svg%3E") }
+  #menu #wheel .left { width:236px; height:150px; background:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A//www.w3.org/2000/svg%27%20width%3D%27236%27%20height%3D%27150%27%20viewBox%3D%270%200%20236%20150%27%3E%3Cpath%20d%3D%27M2%2022%20H146%20L170%202%20H192%20L234%2048%20V102%20L192%20148%20H170%20L146%20128%20H2%20L16%20110%20V40%20Z%27%20fill%3D%27%231c6db0%27%20fill-opacity%3D%27.45%27%20stroke%3D%27%236fc4ff%27%20stroke-width%3D%271.5%27/%3E%3C/svg%3E") 0 0/100% 100% no-repeat }
+  #menu #wheel .left:hover, #menu #wheel .left:focus { background-image:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A//www.w3.org/2000/svg%27%20width%3D%27236%27%20height%3D%27150%27%20viewBox%3D%270%200%20236%20150%27%3E%3Cpath%20d%3D%27M2%2022%20H146%20L170%202%20H192%20L234%2048%20V102%20L192%20148%20H170%20L146%20128%20H2%20L16%20110%20V40%20Z%27%20fill%3D%27%23e8792b%27%20fill-opacity%3D%27.9%27%20stroke%3D%27%23ffd0a6%27%20stroke-width%3D%271.5%27/%3E%3C/svg%3E") }
+  #menu #wheel .right { width:236px; height:150px; background:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A//www.w3.org/2000/svg%27%20width%3D%27236%27%20height%3D%27150%27%20viewBox%3D%270%200%20236%20150%27%3E%3Cpath%20d%3D%27M234%2022%20H90%20L66%202%20H44%20L2%2048%20V102%20L44%20148%20H66%20L90%20128%20H234%20L220%20110%20V40%20Z%27%20fill%3D%27%231c6db0%27%20fill-opacity%3D%27.45%27%20stroke%3D%27%236fc4ff%27%20stroke-width%3D%271.5%27/%3E%3C/svg%3E") 0 0/100% 100% no-repeat }
+  #menu #wheel .right:hover, #menu #wheel .right:focus { background-image:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A//www.w3.org/2000/svg%27%20width%3D%27236%27%20height%3D%27150%27%20viewBox%3D%270%200%20236%20150%27%3E%3Cpath%20d%3D%27M234%2022%20H90%20L66%202%20H44%20L2%2048%20V102%20L44%20148%20H66%20L90%20128%20H234%20L220%20110%20V40%20Z%27%20fill%3D%27%23e8792b%27%20fill-opacity%3D%27.9%27%20stroke%3D%27%23ffd0a6%27%20stroke-width%3D%271.5%27/%3E%3C/svg%3E") }
+  #menu #wheel .back { width:300px; height:46px; background:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A//www.w3.org/2000/svg%27%20width%3D%27300%27%20height%3D%2746%27%20viewBox%3D%270%200%20300%2046%27%3E%3Cpath%20d%3D%27M2%208%20L12%202%20H96%20L106%2010%20H194%20L204%202%20H288%20L298%208%20V38%20L288%2044%20H12%20L2%2038%20Z%27%20fill%3D%27%231c6db0%27%20fill-opacity%3D%27.45%27%20stroke%3D%27%236fc4ff%27%20stroke-width%3D%271.5%27/%3E%3C/svg%3E") 0 0/100% 100% no-repeat }
+  #menu #wheel .back:hover, #menu #wheel .back:focus { background-image:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A//www.w3.org/2000/svg%27%20width%3D%27300%27%20height%3D%2746%27%20viewBox%3D%270%200%20300%2046%27%3E%3Cpath%20d%3D%27M2%208%20L12%202%20H96%20L106%2010%20H194%20L204%202%20H288%20L298%208%20V38%20L288%2044%20H12%20L2%2038%20Z%27%20fill%3D%27%23e8792b%27%20fill-opacity%3D%27.9%27%20stroke%3D%27%23ffd0a6%27%20stroke-width%3D%271.5%27/%3E%3C/svg%3E") }
+  #sheet { max-height:44vh; overflow:auto; margin-bottom:8px; padding:8px 26px 14px; font-size:13px; font-weight:300; line-height:1.75; background:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A//www.w3.org/2000/svg%27%20width%3D%27100%27%20height%3D%27100%27%20viewBox%3D%270%200%20100%20100%27%20preserveAspectRatio%3D%27none%27%3E%3Cpath%20d%3D%27M1%204%20L4%201%20H96%20L99%204%20V96%20L96%2099%20H4%20L1%2096%20Z%27%20fill%3D%27%230c2c4c%27%20fill-opacity%3D%27.7%27%20stroke%3D%27%234f93c8%27%20stroke-width%3D%271.5%27%20vector-effect%3D%27non-scaling-stroke%27/%3E%3C/svg%3E") 0 0/100% 100% no-repeat }
+  #sheet table { font-size:12px } #sheet small { color:#8aa6c4 }
+  #sheet h3 { font-size:11px; font-weight:500; letter-spacing:.3em; color:#8fd0f7; border-bottom:1px solid #2b5c88; margin:8px 0 3px }
+  #sheet div { display:flex; justify-content:space-between; gap:24px }
+  .rail { position:absolute; height:1px; background:linear-gradient(90deg,#4aa8ff66,#4aa8ff11); pointer-events:none }
+  .chip { position:absolute; border:1px solid #4aa8ff40; background:#0b2a4a30; pointer-events:none }
+  #link { position:absolute; right:4vw; bottom:4vh; font-size:11px; letter-spacing:.3em; color:#58b4ee }
+  #menu[hidden], #raw[hidden], #sheet[hidden], #items[hidden] { display:none }
+  #raw { position:fixed; top:110px; left:12px; z-index:4; max-height:52vh; overflow:auto; font:11px/1.35 ui-monospace,monospace; white-space:pre }
+</style>
+</head>
+<body>
+<div class="box" id="badge">DISCONNECTED</div>
+<div class="box" id="levels"><button data-l="1" class="on">1 Cadet</button> <button data-l="2">2 Pilot: noise</button> <button data-l="3">3 Emergency</button></div>
+<div class="box" id="nav"><h2>Docking</h2><dl>
+  <dt>Distance to port</dt><dd id="dist">-</dd>
+  <dt>Closing speed</dt><dd id="closing">-</dd>
+  <dt>Safe limit here</dt><dd id="limit">-</dd>
+  <dt>Fuel</dt><dd id="fuel">-</dd>
+  <dt>Raw sensor error</dt><dd id="serr">-</dd>
+  <dt>After filtering</dt><dd id="ferr">-</dd>
+  <dt>Bad readings rejected</dt><dd id="rej">-</dd>
+</dl></div>
+<div class="box" id="qnx"><h2>Flight computer (QNX)</h2><dl>
+  <dt>Priority</dt><dd id="priority">-</dd>
+  <dt>Cycle execution</dt><dd id="exec_us">-</dd>
+  <dt>Release jitter</dt><dd id="jitter_us">-</dd>
+  <dt>Jitter, max</dt><dd id="jitter_max_us">-</dd>
+  <dt>Deadline misses</dt><dd id="misses">-</dd>
+  <dt>MsgSend to world</dt><dd id="world_ipc_us">-</dd>
+  <dt>MsgSend from bridge</dt><dd id="ipc_us">-</dd>
+</dl></div>
+<div class="box" id="chaos"><h2>Chaos lab (runs on QNX)</h2>
+  <button id="kill">K &middot; Kill camera process</button>
+  <button id="stress">O &middot; Overload CPU for 20 s</button>
+  <button id="flat">P &middot; Priority: PROTECTED</button>
+  <table><tr><th>Overload run</th><th>Misses</th><th>Max jitter</th></tr>
+  <tr><td>Protected</td><td id="m0">-</td><td id="j0">-</td></tr>
+  <tr><td>Flat</td><td id="m1">-</td><td id="j1">-</td></tr></table>
+  <div id="log"></div>
+</div>
+<div class="box" id="cam">CAMERA -</div>
+<div class="box" id="raw" hidden></div>
+<div id="menu">
+  <div id="logo"><b>SAT RESCUE</b><i></i><span>ORBITAL REPAIR MISSIONS</span></div>
+  <div id="panel">
+    <div id="sheet" hidden></div>
+    <div id="items"></div>
+  </div>
+  <div id="wheel" hidden></div>
+  <div id="link"></div>
+</div>
+<div id="alert"></div>
+<div id="result"></div>
+<canvas class="box" id="aim" width="150" height="150"></canvas>
+<div id="keys">W/S forward, back &middot; A/D left, right &middot; &uarr;/&darr; up, down &middot; Space hold &middot; F close faulty valve &middot; R restart &middot; 1-3 level &middot; K O P chaos &middot; V raw data &middot; Esc menu</div>
+<script type="module" src="game.js"></script>
+</body>
+</html>
