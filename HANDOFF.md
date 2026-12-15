@@ -1,4 +1,27 @@
-# Sat Rescue: AI handoff (Tue 15 Dec 2026, about 01:00 Lagos)
+# Sat Rescue: AI handoff (updated Tue 15 Dec 2026)
+
+## START HERE
+- **C5 (deorbit job) is WRITTEN and Linux-tested, never built on QNX** (`flight.c`, `status.c`, `protocol.h` changed: they must be compiled with qcc before anything is claimed).
+- **C7 (four judge faults) is WRITTEN and Linux-tested, never run on QNX.** The supervisor now starts flight; `start.sh` changed.
+- **The build list is `TODO.md`.** Work its chunks in order, one at a time. Chunks C1 (sound/SFX), C2 (Master
+  Control + HUD restyle) and C3 (contracts, briefing, payout, complete screen) and C4 (mission log download) are DONE and browser-tested on the test server only. Not yet built or run on QNX (the
+  backend was not changed in C1/C2, so the existing 7 programs are unchanged).
+- Direction changed on 15 Dec: docking is now only the entry ticket. The game is the **service job after docking**
+  (deorbit, repair, multi repair, timed, failure drill), paid in dollars. See `TODO.md`.
+- These older notes below are **overridden**: "Not doing: robot-arm repair" (now planned, chunks C8-C10),
+  and "UI (do not restyle)" (the HUD is restyled; the main menu is to be redesigned in C6: buttons left, orbital Earth right).
+- Still true: control logic stays in QNX, never in browser JS; never claim anything works until it has run;
+  no trademarks; commit after each chunk. Nothing from this session is committed yet (`git status` shows changes).
+- Deadline: the older text below says 15 Dec 20:00 Lagos. Lenny said "about a day". Confirm on devpost before planning.
+- **Priority rule (Lenny, 15 Dec): QNX integration and real-time behaviour first; UI, game feel and visuals last.** See "BUILD ORDER (revised)" at the top of `TODO.md`. It overrides chunk numbers.
+- Master Control: key `M` toggles the judges' panel inside the game. Sound: `N` mutes.
+- **New (15 Dec): chunk C7B, Master Control v2 / Test Bench**, added to `TODO.md` after C7: readable labels, on/off switches
+  (autopilot, camera, comms, sensors), collapsible panels, screen modes (Full / Overlay / Clean, key `H`), test parameters and presets,
+  exports (CSV, test report, scenario file). Four sub-chunks C7B-1 to C7B-4. **C7B-1 is DONE** (browser-tested on the test server only); C7B-2 to C7B-4 not started. Goal: the game is also a test bench for robot software on QNX.
+
+---
+
+## Earlier handoff (Tue 15 Dec 2026, about 01:00 Lagos)
 
 ## Deadline
 Tue 15 Dec, 14:00 EST = **20:00 Lagos**. Submit by **15:00 Lagos**. https://qnx.devpost.com/
@@ -23,7 +46,9 @@ Never claim anything works until it has run. Never invent measurements. No third
 ## Chunks, in order
 0. This handoff. DONE.
 1. DONE: docs/codelab.md (Best Codelab prize; its URL goes in the submission form field).
-2. DONE: autopilot inside flight (flag 0x20, key T) + camera views (key C), verified on QNX.
+2. WRITTEN, tested off QNX only: autopilot inside flight (flag 0x20, key T) + camera views (key C).
+   Build on QNX by 10:00.
+   If not working by 10:30, `git checkout .` and ship without it.
 3. Devpost text is drafted in docs/devpost.md. Video under 3 min, public on YouTube, must show it running on QNX. By 12:00.
 4. Devpost submission. By 15:00.
 Not doing: robot-arm repair, anchoring legs, robot redesign, rotation control, webcam gestures,

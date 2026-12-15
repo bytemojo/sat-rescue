@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Cache-Control" content="no-store, no-cache, must-revalidate, max-age=0">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Sat Rescue</title>
 <style>
@@ -14,14 +15,18 @@
   button { background:none; color:#8b9ab8; border:1px solid #243049; border-radius:5px; padding:4px 10px; cursor:pointer; font:inherit }
   button.on { color:#04121a; background:#4fe0d0; border-color:#4fe0d0; font-weight:700 }
   #nav { bottom:12px; left:12px; min-width:270px }
-  #qnx { top:12px; right:12px; min-width:250px }
+  #job { bottom:12px; left:300px; min-width:250px; border-color:var(--accent, #ff8a1f) }
+  #job[hidden] { display:none }
+  #job-name { font-weight:700; margin:2px 0 6px; letter-spacing:.04em }
+  #job-bar { height:8px; background:#ffffff1f; margin-bottom:6px }
+  #job-fill { display:block; height:100%; width:0; background:#ff8a1f; transition:width .2s linear }
+  #job.done #job-fill { background:#39d98a } #job.failed #job-fill { background:#ff4d5e }
+  body.menu #job { display:none !important }
   dl { display:grid; grid-template-columns:1fr auto; gap:1px 18px } dt { color:#8b9ab8 } dd { text-align:right }
   h2 { font-size:11px; letter-spacing:.14em; color:#8b9ab8; text-transform:uppercase; margin-bottom:4px }
   #alert { position:fixed; top:14px; left:50%; transform:translateX(-50%); text-align:center; font-weight:700; font-size:17px; color:#ffb23f; white-space:pre; text-shadow:0 0 6px #000 }
   #result { position:fixed; top:36%; width:100%; text-align:center; font-size:30px; font-weight:800; white-space:pre-line; text-shadow:0 0 10px #000 }
-  #chaos { top:224px; right:12px; width:262px; font-size:12px }
   body.menu .box, body.menu #cam, body.menu #keys, body.menu #aim { display:none }
-  #chaos button { margin:2px 0; width:100%; text-align:left; color:#e6eefc }
   #cam { position:fixed; right:12px; bottom:188px; color:#39d98a; font-weight:700 }
   #cam.off { color:#ff4d5e }
   table { width:100%; border-collapse:collapse; margin-top:6px } td,th { text-align:right; font-weight:400; padding:0 2px } th { color:#8b9ab8 } td:first-child,th:first-child { text-align:left }
@@ -75,45 +80,215 @@
   #nosig[hidden], body.menu #nosig { display:none }
   #guide svg { width:16px; height:16px; vertical-align:-3px; margin-right:4px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round }
   #guide.on .slash { display:none }
-  #menu[hidden], #raw[hidden], #sheet[hidden], #items[hidden] { display:none }
-  #raw { position:fixed; top:190px; left:12px; z-index:4; max-height:52vh; overflow:auto; font:11px/1.35 ui-monospace,monospace; white-space:pre }
+  #menu[hidden], #raw[hidden], #sheet[hidden], #items[hidden], #master[hidden] { display:none }
+
+  /* ---- HUD panels: angular sci-fi frames, orange accents, cyan data ---- */
+  :root { --edge:#2f6ea3; --edge-hi:#6fc4ff; --ink:#cfe6ff; --dim:#7f9bbd; --hot:#e8792b; --ok:#39d98a; --bad:#ff4d5e }
+  .box { background:linear-gradient(180deg,#071a30e6,#04101fd9); border:1px solid var(--edge); border-top:1px solid var(--edge-hi);
+    clip-path:polygon(10px 0,100% 0,100% calc(100% - 10px),calc(100% - 10px) 100%,0 100%,0 10px); letter-spacing:.02em }
+  .box h2, #master h2 { font-size:10px; font-weight:500; letter-spacing:.22em; color:var(--dim); margin:0 0 6px; padding-left:9px; position:relative; text-transform:uppercase }
+  .box h2::before, #master h2::before { content:""; position:absolute; left:0; top:2px; width:3px; height:10px; background:var(--hot) }
+  #master h2 em { font-style:normal; color:var(--hot); margin-left:8px; letter-spacing:.12em }
+  .box dd { color:var(--ink); font-weight:500 }
+  #badge { padding:8px 16px 8px 14px }
+  #levels { display:flex; flex-wrap:wrap; gap:6px; width:340px }
+  #levels button, #master button { background:#0a2440; color:#9fc3e6; border:1px solid var(--edge); border-radius:0; padding:4px 11px; font-size:12px; letter-spacing:.06em;
+    clip-path:polygon(6px 0,100% 0,100% calc(100% - 6px),calc(100% - 6px) 100%,0 100%,0 6px); transition:background .12s,color .12s }
+  #levels button:hover, #master button:hover { background:#123a62; color:#fff }
+  #levels button.on { background:var(--hot); color:#1a0b02; border-color:#ffd0a6 }
+  #master { top:12px; right:12px; width:336px; max-height:calc(100vh - 262px); overflow:auto; padding:0 0 6px; font-size:12px; scrollbar-width:thin }
+  #master header { display:flex; align-items:center; gap:10px; padding:10px 12px; background:linear-gradient(90deg,#e8792b33,transparent); border-bottom:1px solid var(--edge) }
+  #master header b { font-weight:800; letter-spacing:.14em; font-size:13px; color:#fff; white-space:nowrap }
+  #master header span { margin-left:auto; font-size:9px; letter-spacing:.1em; color:var(--ok); white-space:nowrap }
+  #master header button { padding:0 9px; font-size:16px; line-height:20px }
+  #master .msec { padding:10px 14px 6px; border-bottom:1px solid #1d3a5a }
+  #master .msec:last-child { border-bottom:0 }
+  #master .act { display:flex; align-items:center; gap:10px; width:100%; margin:4px 0; padding:7px 10px; text-align:left; font-weight:800; color:var(--hot) }
+  #master .act span { color:var(--ink); font-weight:500; letter-spacing:.04em }
+  #master .act.active { background:#3a1d08; border-color:var(--hot) }
+  #master .bad { color:var(--bad) !important } #master .good { color:var(--ok) !important }
+  #master #log { margin-top:6px; color:var(--dim); font-size:11px; min-height:15px }
+  #master #raw { margin:6px 0 4px; max-height:30vh; overflow:auto; font:11px/1.35 ui-monospace,monospace; color:#9fe8ff; white-space:pre }
+  #cam { background:#04101fd9 }
+  body.menu .box, body.menu #master, body.menu #cam, body.menu #keys, body.menu #aim { display:none !important }
+
+  #master .row3 { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:6px }
+  #master .cfg { display:grid; grid-template-columns:96px 1fr 70px; align-items:center; gap:6px; color:var(--dim); font-size:10px; margin:5px 0 }
+  #master .cfg input { accent-color:var(--hot); min-width:0 }
+  #master .cfg b { color:var(--ink); text-align:right }
+  #master button.on { background:var(--hot); color:#1a0b02; border-color:#ffd0a6 }
+  #complete { position:fixed; inset:0; z-index:4; display:flex; align-items:center; justify-content:center;
+    background:radial-gradient(circle at 50% 42%, #05182fcc, #020814f0) }
+  #complete[hidden], body.menu #complete { display:none }
+  #complete .card { width:min(560px,92vw); max-height:92vh; overflow:auto; padding:22px 28px 22px; background:linear-gradient(180deg,#081c34f5,#04101ff5);
+    border:1px solid var(--edge); border-top:2px solid var(--hot);
+    clip-path:polygon(18px 0,100% 0,100% calc(100% - 18px),calc(100% - 18px) 100%,0 100%,0 18px) }
+  #complete .tag { font-size:11px; letter-spacing:.42em; color:var(--ok); font-weight:500 }
+  #complete .tag.fail { color:var(--bad) }
+  #complete h1 { font-size:34px; font-weight:800; letter-spacing:.1em; color:#fff; margin:2px 0 0; text-transform:uppercase }
+  #complete p { color:var(--dim); letter-spacing:.14em; font-size:11px; text-transform:uppercase; margin-bottom:10px }
+  #complete h3 { font-size:10px; font-weight:500; letter-spacing:.28em; color:var(--dim); text-transform:uppercase; border-bottom:1px solid #1d3a5a; margin:12px 0 5px; padding-bottom:3px }
+  #complete h3 span { color:var(--hot); margin-left:8px; letter-spacing:.12em }
+  #complete .row { display:flex; justify-content:space-between; gap:20px; font-size:13px; line-height:1.7; color:var(--ink) }
+  #complete .row b { font-weight:500 } #complete .row .neg { color:var(--bad) } #complete .row .good { color:var(--ok) } #complete .row .bad { color:var(--bad) }
+  #c-total { text-align:right; font-size:44px; font-weight:800; letter-spacing:.04em; color:var(--hot); margin-top:4px; text-shadow:0 0 18px #e8792b66 }
+  #complete .btns { display:flex; gap:8px; margin-top:18px; flex-wrap:wrap }
+  #complete .btns button { flex:1; min-width:120px; padding:10px 14px; font-size:13px; letter-spacing:.1em; text-transform:uppercase; color:#cfe6ff; background:#0a2440; border:1px solid var(--edge); border-radius:0;
+    clip-path:polygon(8px 0,100% 0,100% calc(100% - 8px),calc(100% - 8px) 100%,0 100%,0 8px) }
+  #complete .btns button:hover, #complete .btns button:focus { background:var(--hot); color:#1a0b02; border-color:#ffd0a6; outline:none }
+
+  /* ---- C7B-1: test bench ---- */
+  .fold { cursor:pointer; user-select:none; display:flex; align-items:center }
+  .fold::after { content:"\25BE"; margin-left:auto; color:var(--dim); font-size:12px; transition:transform .15s }
+  .collapsed > .fold::after { transform:rotate(90deg) }
+  .fold:hover, .fold:focus-visible { color:#fff; outline:none }
+  .collapsed > :not(h2) { display:none !important }
+  #master .msec.collapsed { padding-bottom:4px }
+  #master .msec h2 { margin-bottom:6px }
+  #master header { gap:12px }
+  #master .ttl b { display:block; line-height:1.1 }
+  #master .ttl small { display:block; font-size:9px; letter-spacing:.34em; color:var(--hot); font-weight:500 }
+  #master .hint { color:var(--dim); font-size:11px; line-height:1.4; margin:2px 0 6px }
+  #master .seg { display:flex; gap:0; margin:4px 0 6px }
+  #master .seg button { flex:1; text-align:center; padding:5px 4px; margin:0 -1px 0 0 }
+  #master .seg button.on { background:var(--hot); color:#1a0b02; border-color:#ffd0a6; font-weight:800; position:relative; z-index:1 }
+  #master .lbl { display:flex; flex-direction:column; align-items:flex-start; min-width:0; flex:1; text-align:left }
+  #master .lbl b { font-weight:500; color:#fff; font-size:12.5px; letter-spacing:.03em }
+  #master .lbl small { color:var(--dim); font-size:10.5px; line-height:1.3; font-weight:300; letter-spacing:.02em; white-space:normal }
+  #master .tag { font-style:normal; font-size:8.5px; letter-spacing:.14em; text-transform:uppercase; padding:1px 5px; border:1px solid; white-space:nowrap; align-self:flex-start; margin-top:2px }
+  #master .tag.qnx { color:var(--hot); border-color:#e8792b88 } #master .tag.br { color:var(--dim); border-color:#3d587a }
+  #master button.act { align-items:flex-start; font-weight:400; color:var(--ink) }
+  #master button.act kbd { font:800 11px Saira,system-ui; color:var(--hot); min-width:14px; text-align:center; padding-top:1px }
+  #master button.act:hover { border-color:var(--edge-hi) }
+  #master button.act:active { background:#3a1d08; border-color:var(--hot) }
+  #master button.sw { display:flex; align-items:center; gap:9px; width:100%; margin:4px 0; padding:7px 10px; text-align:left; font-weight:400; color:var(--ink) }
+  #master button.sw .tag { align-self:center; margin:0 }
+  #master .sw .pill { min-width:34px; text-align:center; font-size:10px; font-weight:800; letter-spacing:.1em; color:var(--dim) }
+  #master .sw .knob { position:relative; flex:none; width:34px; height:18px; border:1px solid var(--edge); background:#031020; border-radius:9px }
+  #master .sw .knob::after { content:""; position:absolute; top:2px; left:2px; width:12px; height:12px; border-radius:50%; background:#5d7a9c; transition:transform .15s, background .15s }
+  #master .sw[aria-checked="true"] { border-color:#e8792b99; background:#1a2438 }
+  #master .sw[aria-checked="true"] .pill { color:var(--hot) }
+  #master .sw[aria-checked="true"] .knob { background:#4a2208; border-color:var(--hot) }
+  #master .sw[aria-checked="true"] .knob::after { transform:translateX(16px); background:var(--hot) }
+  #master .reaction { margin:8px 0 4px; padding:6px 9px; border-left:2px solid var(--hot); background:#04101fa0 }
+  #master .reaction small { display:block; font-size:9px; letter-spacing:.2em; text-transform:uppercase; color:var(--dim) }
+  #master .reaction #log { margin:2px 0 0; color:var(--ink); font-size:11.5px; min-height:16px }
+  #master table { font-size:11.5px } #master th { font-size:9.5px; letter-spacing:.08em; text-transform:uppercase; padding-bottom:2px }
+  #master dd { font-variant-numeric:tabular-nums }
+  #master dt { cursor:help }
+  #strip, #restore { display:none }
+  #strip { position:fixed; top:12px; right:12px; z-index:2; max-width:min(560px,60vw); flex-wrap:wrap; justify-content:flex-end; gap:5px; pointer-events:none }
+  #strip .chip { position:static; pointer-events:none; display:flex; flex-direction:column; padding:3px 10px 4px; background:#04101fb0; border:1px solid #2f6ea388; border-top-color:var(--edge-hi);
+    font-size:13px; font-weight:500; color:var(--ink); font-variant-numeric:tabular-nums; white-space:nowrap }
+  #strip .chip i { font-style:normal; font-size:8.5px; letter-spacing:.18em; text-transform:uppercase; color:var(--dim); font-weight:500 }
+  #strip .chip.good { color:var(--ok) } #strip .chip.bad { color:var(--bad) } #strip .chip.warn { color:#ffb23f }
+  #restore { position:fixed; right:12px; bottom:12px; z-index:2; opacity:.35; font-size:11px; letter-spacing:.12em; background:#04101fb0; border:1px solid var(--edge); color:var(--ink); padding:4px 10px; transition:opacity .15s }
+  #restore:hover, #restore:focus-visible { opacity:1; outline:none }
+  /* screen modes */
+  body.mode-overlay #strip { display:flex }
+  body.mode-overlay #nav, body.mode-overlay #master, body.mode-overlay #cam, body.mode-overlay #keys, body.mode-overlay #aim { display:none !important }
+  body.mode-overlay #alert { top:auto; bottom:14px }
+  body.mode-clean #badge, body.mode-clean #levels, body.mode-clean #nav, body.mode-clean #job, body.mode-clean #master, body.mode-clean #cam, body.mode-clean #keys, body.mode-clean #aim { display:none !important }
+  body.mode-clean #restore { display:block }
+  body.menu #strip, body.menu #restore { display:none !important }
 </style>
 </head>
 <body>
 <div class="box" id="badge">DISCONNECTED</div>
-<div class="box" id="levels"><button data-l="1" class="on">1 Cadet</button> <button data-l="2">2 Pilot: noise</button> <button data-l="3">3 Emergency</button> <button id="auto">T &middot; Autopilot OFF</button> <button id="view">C &middot; View: Follow</button> <button id="guide" class="on" aria-pressed="true" title="Show or hide the visual guide (G)">
+<div class="box" id="levels"><button id="mctl" aria-pressed="false" title="Master control (M)">M &middot; Master control OFF</button> <button id="auto">T &middot; Autopilot OFF</button> <button id="view">C &middot; View: Follow</button> <button id="screenbtn" title="Screen view: Full, Overlay, Game only (H)">H &middot; Screen: Full</button> <button id="guide" class="on" aria-pressed="true" title="Show or hide the visual guide (G)">
 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="3"/><path class="slash" d="M4 20L20 4"/></svg>
 Visual guide</button></div>
-<div class="box" id="nav"><h2>Docking</h2><dl>
-  <dt>Distance to port</dt><dd id="dist">-</dd>
-  <dt>From guide path</dt><dd id="path">-</dd>
-  <dt>Closing speed</dt><dd id="closing">-</dd>
-  <dt>Safe limit here</dt><dd id="limit">-</dd>
-  <dt>Fuel</dt><dd id="fuel">-</dd>
-  <dt>Raw sensor error</dt><dd id="serr">-</dd>
-  <dt>After filtering</dt><dd id="ferr">-</dd>
-  <dt>Bad readings rejected</dt><dd id="rej">-</dd>
+<div class="box" id="nav" data-panel="docking"><h2>Docking</h2><dl>
+  <dt title="Straight-line distance from the robot to the docking port">Distance to port</dt><dd id="dist">-</dd>
+  <dt title="How far you are from the recommended approach path">Off guide path</dt><dd id="path">-</dd>
+  <dt title="How fast you are approaching the port">Closing speed</dt><dd id="closing">-</dd>
+  <dt title="The fastest safe closing speed at this distance (the collision guard enforces it)">Speed limit here</dt><dd id="limit">-</dd>
+  <dt title="Fuel left in the robot">Fuel left</dt><dd id="fuel">-</dd>
+  <dt title="How far the raw sensor position is from the true position">Sensor error, raw</dt><dd id="serr">-</dd>
+  <dt title="Sensor error after the flight computer filters the readings">Sensor error, filtered</dt><dd id="ferr">-</dd>
+  <dt title="Corrupted readings the flight computer threw away">Bad readings rejected</dt><dd id="rej">-</dd>
 </dl></div>
-<div class="box" id="qnx"><h2>Flight computer (QNX)</h2><dl>
-  <dt>Priority</dt><dd id="priority">-</dd>
-  <dt>Cycle execution</dt><dd id="exec_us">-</dd>
-  <dt>Release jitter</dt><dd id="jitter_us">-</dd>
-  <dt>Jitter, max</dt><dd id="jitter_max_us">-</dd>
-  <dt>Deadline misses</dt><dd id="misses">-</dd>
-  <dt>MsgSend to world</dt><dd id="world_ipc_us">-</dd>
-  <dt>MsgSend from bridge</dt><dd id="ipc_us">-</dd>
-</dl></div>
-<div class="box" id="chaos"><h2>Chaos lab (runs on QNX)</h2>
-  <button id="kill">K &middot; Kill camera process</button>
-  <button id="stress">O &middot; Overload CPU for 20 s</button>
-  <button id="flat">P &middot; Priority: PROTECTED</button>
-  <table><tr><th>Overload run</th><th>Misses</th><th>Max jitter</th></tr>
-  <tr><td>Protected</td><td id="m0">-</td><td id="j0">-</td></tr>
-  <tr><td>Flat</td><td id="m1">-</td><td id="j1">-</td></tr></table>
-  <div id="log"></div>
+<div class="box" id="job" data-panel="job" hidden><h2>Service job</h2>
+  <div id="job-name">-</div>
+  <div id="job-bar"><i id="job-fill"></i></div>
+  <dl><dt>Progress</dt><dd id="job-pct">-</dd><dt>Fuel</dt><dd id="job-fuel">-</dd></dl>
+  <button id="jobbtn" data-sfx="on">B &middot; Start burn</button>
 </div>
+<section class="box" id="master" hidden aria-label="Master control">
+  <header>
+    <div class="ttl"><b>MASTER CONTROL</b><small>TEST BENCH</small></div>
+    <span id="mlink">-</span>
+    <button id="mclose" data-sfx="off" title="Close (M)" aria-label="Close master control">&times;</button>
+  </header>
+  <div class="msec" data-panel="screen" data-keep><h2>Screen view</h2>
+    <div class="seg" role="group" aria-label="Screen view (key H cycles)">
+      <button data-mode="full" title="All panels">Full</button><button data-mode="overlay" title="Game view with a slim stats strip">Overlay</button><button data-mode="clean" title="Game view only, nothing else">Game only</button>
+    </div>
+    <div class="seg"><button id="fold-all">Collapse all</button><button id="unfold-all">Expand all</button></div>
+  </div>
+  <div class="msec" data-panel="flight"><h2>Flight computer <em>QNX</em></h2><dl>
+    <dt title="Real-time priority of the flight computer process on QNX (higher beats lower)">Priority level</dt><dd id="priority">-</dd>
+    <dt title="How long one control cycle takes to run">Loop run time</dt><dd id="exec_us">-</dd>
+    <dt title="How late the latest cycle started, compared with its schedule (jitter)">Start lateness (jitter)</dt><dd id="jitter_us">-</dd>
+    <dt title="The worst start lateness seen since the flight computer started">Worst lateness</dt><dd id="jitter_max_us">-</dd>
+    <dt title="Cycles that missed their deadline. Zero is the goal.">Missed deadlines</dt><dd id="misses">-</dd>
+    <dt title="Measured time for a QNX message from the flight computer to the world simulator">Message time: flight to world</dt><dd id="world_ipc_us">-</dd>
+    <dt title="Measured time for a QNX message from the browser link (bridge) to the flight computer">Message time: bridge to flight</dt><dd id="ipc_us">-</dd>
+  </dl></div>
+  <div class="msec" data-panel="switches"><h2>Switches <em>on / off</em></h2>
+    <button class="sw" id="sw-auto" role="switch" aria-checked="false"><span class="lbl"><b>Autopilot</b><small>The QNX flight computer flies the approach (T)</small></span><em class="tag qnx">QNX</em><span class="pill">OFF</span><i class="knob"></i></button>
+    <button class="sw" id="sw-comms" role="switch" aria-checked="true"><span class="lbl"><b>Command link</b><small>ON: pilot commands reach QNX. OFF: held by the bridge</small></span><em class="tag qnx">QNX</em><span class="pill">ON</span><i class="knob"></i></button>
+    <button class="sw" id="sw-camera" role="switch" aria-checked="true"><span class="lbl"><b>Robot camera</b><small>ON: heartbeat feed. OFF: held process outage</small></span><em class="tag qnx">QNX</em><span class="pill">ON</span><i class="knob"></i></button>
+    <button class="sw" id="sw-sensor" role="switch" aria-checked="false"><span class="lbl"><b>Sensor interference</b><small>ON: continuous QNX corruption until switched off</small></span><em class="tag qnx">QNX</em><span class="pill">OFF</span><i class="knob"></i></button>
+    <button class="sw" id="sw-overload" role="switch" aria-checked="false"><span class="lbl"><b>CPU overload</b><small>ON: held CPU hog load. OFF: stop hogs</small></span><em class="tag qnx">QNX</em><span class="pill">OFF</span><i class="knob"></i></button>
+    <button class="sw" id="flat" role="switch" aria-checked="true"><span class="lbl"><b>Protect flight priority</b><small>ON: flight outranks the CPU hogs. OFF: same level, so overload hurts (P)</small></span><em class="tag qnx">QNX</em><span class="pill">ON</span><i class="knob"></i></button>
+    <button class="sw" id="sw-guide" role="switch" aria-checked="true"><span class="lbl"><b>Guide path</b><small>Blue halo along the recommended approach (G)</small></span><em class="tag br">Browser</em><span class="pill">ON</span><i class="knob"></i></button>
+    <button class="sw" id="mute" role="switch" aria-checked="true"><span class="lbl"><b>Sound</b><small>Sound effects (N)</small></span><em class="tag br">Browser</em><span class="pill">ON</span><i class="knob"></i></button>
+    <button class="sw" id="rawbtn" role="switch" aria-checked="false"><span class="lbl"><b>Raw flight data</b><small>Every number the flight computer sends (V)</small></span><em class="tag br">Browser</em><span class="pill">OFF</span><i class="knob"></i></button>
+    <pre id="raw" hidden></pre>
+  </div>
+  <div class="msec" data-panel="testcfg"><h2>Test conditions <em>QNX echoed</em></h2>
+    <div class="row3">
+      <button data-preset="easy">Easy</button>
+      <button data-preset="standard" class="on">Standard</button>
+      <button data-preset="hostile">Hostile</button>
+      <button data-preset="demo">Hackathon</button>
+    </div>
+    <label class="cfg">Sensor noise <input id="cfg-sensor-noise" type="range" min="0" max="100" value="0"><b id="cfg-sensor-noise-v">0%</b></label>
+    <label class="cfg">Comms loss <input id="cfg-comms-loss" type="range" min="0" max="100" value="0"><b id="cfg-comms-loss-v">0%</b></label>
+    <label class="cfg">CPU hogs <input id="cfg-hog-count" type="range" min="1" max="32" value="8"><b id="cfg-hog-count-v">8</b></label>
+    <label class="cfg">Overload length <input id="cfg-overload-seconds" type="range" min="1" max="300" value="20"><b id="cfg-overload-seconds-v">20 s</b></label>
+    <label class="cfg">Camera restart <input id="cfg-camera-restart" type="range" min="100" max="30000" value="1500" step="100"><b id="cfg-camera-restart-v">1500 ms</b></label>
+  </div>
+  <div class="msec" data-panel="faults"><h2>Fault injection <em>runs on QNX</em></h2>
+    <p class="hint">One-shot faults. QNX reacts and recovers by itself. Camera, comms and sensor faults become on/off switches in the next update.</p>
+    <button class="act" id="kill"><kbd>K</kbd><span class="lbl"><b>Stop the camera process</b><small>QNX supervisor restarts it; recovery time is shown</small></span><em class="tag qnx">QNX</em></button>
+    <button class="act" id="stress"><kbd>O</kbd><span class="lbl"><b>Overload the CPU for 20 s</b><small>Starts CPU hogs; compare Protected vs Flat priority</small></span><em class="tag qnx">QNX</em></button>
+    <button class="act" id="x-drop"><kbd>&#9656;</kbd><span class="lbl"><b>Drop comms for 8 s</b><small>Commands stop arriving; the robot holds position</small></span><em class="tag qnx">QNX</em></button>
+    <button class="act" id="x-upset"><kbd>&#9656;</kbd><span class="lbl"><b>Corrupt sensor readings</b><small>QNX should reject the bad readings</small></span><em class="tag qnx">QNX</em></button>
+    <button class="act" id="x-auto"><kbd>&#9656;</kbd><span class="lbl"><b>Force autopilot drop-out</b><small>Only works while the autopilot is on</small></span><em class="tag qnx">QNX</em></button>
+    <button class="act" id="x-kill"><kbd>&#9656;</kbd><span class="lbl"><b>Kill the flight computer</b><small>Supervisor restarts it after about 1 s</small></span><em class="tag qnx">QNX</em></button>
+    <button class="act" id="repair-step"><kbd>B</kbd><span class="lbl"><b>Advance repair step</b><small>QNX flight state machine advances one phase</small></span><em class="tag qnx">QNX</em></button>
+    <button class="act" id="repair-auto"><kbd>&#9656;</kbd><span class="lbl"><b>Run repair autonomously</b><small>QNX advances the repair every 0.75 s</small></span><em class="tag qnx">QNX</em></button>
+    <div class="reaction"><small>Last QNX reaction</small><div id="log">Nothing injected yet</div></div>
+    <table><tr><th>Overload test</th><th>Missed deadlines</th><th>Worst lateness</th></tr>
+    <tr><td>Priority protected</td><td id="m0">-</td><td id="j0">-</td></tr>
+    <tr><td>Priority flat</td><td id="m1">-</td><td id="j1">-</td></tr></table>
+  </div>
+  <div class="msec" data-panel="scenario"><h2>Scenario faults <em>judge override</em></h2>
+    <div class="row3"><button data-l="1" class="on" title="Clean sensors, no faults">1 Clean</button><button data-l="2" title="Noisy sensors">2 Noise</button><button data-l="3" title="Noise, radiation upsets and a stuck thruster">3 Emergency</button></div>
+  </div>
+  <div class="msec" data-panel="data"><h2>Data</h2>
+    <button class="act" id="logbtn"><kbd>L</kbd><span class="lbl"><b>Download mission log</b><small>JSON file: events and telemetry, each marked QNX or mock</small></span><em class="tag br">Browser</em></button>
+    <button class="act" id="csvbtn"><kbd>&#8595;</kbd><span class="lbl"><b>Download telemetry CSV</b><small>500 ms samples with QNX/mock source</small></span><em class="tag br">Browser</em></button>
+    <button class="act" id="reportbtn"><kbd>&#8595;</kbd><span class="lbl"><b>Download test report</b><small>Scenarios, pass/fail thresholds and measured values</small></span><em class="tag br">Browser</em></button>
+    <button class="act" id="scenariobtn"><kbd>&#8595;</kbd><span class="lbl"><b>Download scenario</b><small>Preset and test parameters as JSON</small></span><em class="tag br">Browser</em></button>
+    <label class="act"><span class="lbl"><b>Load scenario</b><small>Choose a saved JSON scenario</small></span><em class="tag br">Browser</em><input id="scenario-load" type="file" accept="application/json"></label>
+  </div>
+</section>
+<div id="strip" aria-label="Key stats"></div>
+<button id="restore" title="Show the panels again (H)">H &middot; Show panels</button>
 <div class="box" id="cam">CAMERA -</div>
-<div class="box" id="raw" hidden></div>
 <div id="menu">
   <div id="logo"><b>SAT RESCUE</b><i></i><span>ORBITAL REPAIR MISSIONS</span></div>
   <div id="panel">
@@ -123,11 +298,22 @@ Visual guide</button></div>
   <div id="wheel" hidden></div>
   <div id="link"></div>
 </div>
+<div id="complete" hidden>
+  <div class="card">
+    <div class="tag" id="c-tag">CONTRACT COMPLETE</div>
+    <h1 id="c-name">-</h1>
+    <p id="c-client">-</p>
+    <h3>Payout</h3><div id="c-lines"></div>
+    <div id="c-total">$0</div>
+    <h3>Flight computer report <span id="c-src"></span></h3><div id="c-qnx"></div>
+    <div class="btns"><button id="c-next">Next contract</button><button id="c-retry">Retry</button><button id="c-log" data-sfx="back">Download log</button><button id="c-menu">Contracts</button></div>
+  </div>
+</div>
 <div id="nosig" hidden>ONBOARD CAMERA: NO SIGNAL</div>
 <div id="alert"></div>
 <div id="result"></div>
 <canvas class="box" id="aim" width="150" height="150"></canvas>
-<div id="keys">W/S forward, back &middot; A/D left, right &middot; &uarr;/&darr; up, down &middot; Space hold &middot; F close faulty valve &middot; R restart &middot; 1-3 level &middot; T autopilot &middot; C camera &middot; G guide &middot; K O P chaos &middot; V raw data &middot; Esc menu</div>
+<div id="keys">W/S forward, back &middot; A/D left, right &middot; &uarr;/&darr; up, down &middot; Space hold &middot; F close faulty valve &middot; R restart &middot; 1-3 level &middot; T autopilot &middot; B service job burn &middot; C camera &middot; G guide &middot; M master control &middot; K O P chaos &middot; V raw data &middot; L mission log &middot; N sound &middot; Esc menu</div>
 <script type="module" src="game.js"></script>
 </body>
 </html>

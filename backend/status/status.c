@@ -35,6 +35,8 @@ static void snapshot(void)
         return;
     }
     static const char *outcome[] = { "flying", "docked", "crashed", "lost" };
+    static const char *job_name[] = { "none", "ready (docked)", "burning", "DONE", "FAILED (no fuel)" };
+    static const char *repair_name[] = { "none", "ready", "diagnose", "unlatch", "extract", "insert", "lock", "verify", "DONE", "FAILED" };
     float dy = s.est_p[1] - SR_PORT_Y;
     float range = sqrtf(s.est_p[0]*s.est_p[0] + dy*dy + s.est_p[2]*s.est_p[2]);
     text_len = (size_t)snprintf(text, sizeof text,
@@ -48,17 +50,30 @@ static void snapshot(void)
         "range to port     %.1f m\n"
         "fuel              %.0f %%\n"
         "camera            %s (crashes %u, last down %u ms)\n"
-        "rejected readings %u\n",
+        "rejected readings %u\n"
+        "service job       %s %.0f %%\n"
+        "repair job        %s %.0f %%\n"
+        "test cfg          hogs=%u overload=%u s comms=%u s loss=%u%% delay=%u ms noise=%u%% camera_restart=%u ms flight_restart=%u ms\n"
+        "held switches     link=%s autopilot=%s camera=%s sensor=%s overload=%s\n",
         s.outcome >= 0 && s.outcome <= 3 ? outcome[s.outcome] : "?",
         (int)s.level, s.alarms & SR_ALARM_AUTO ? "on" : "off",
         (int)s.priority, s.flat ? " (flat)" : " (protected)",
         (unsigned)s.deadline_misses, (unsigned)s.jitter_max_us, range, s.fuel,
         s.camera_ok ? "ok" : "DOWN", (unsigned)s.camera_crashes, (unsigned)s.camera_down_ms,
-        (unsigned)s.rejected_readings);
+        (unsigned)s.rejected_readings,
+        s.job_phase >= 0 && s.job_phase <= 4 ? job_name[s.job_phase] : "?", s.job_progress * 100.0f,
+        s.repair_phase >= 0 && s.repair_phase <= 9 ? repair_name[s.repair_phase] : "?", s.repair_progress * 100.0f,
+        (unsigned)s.cfg.hog_count, (unsigned)s.cfg.overload_seconds,
+        (unsigned)s.cfg.comms_drop_seconds, (unsigned)s.cfg.comms_loss_pct,
+        (unsigned)s.cfg.comms_delay_ms, (unsigned)s.cfg.sensor_noise_pct,
+        (unsigned)s.cfg.camera_restart_ms, (unsigned)s.cfg.flight_restart_ms,
+        s.link_up ? "on" : "off", s.autopilot_on ? "on" : "off", s.camera_on ? "on" : "off",
+        s.sensor_fault_on ? "on" : "off", s.overload_on ? "on" : "off");
 }
 
-static int io_read(resmgr_context_t *ctp, io_read_t *msg, iofunc_ocb_t *ocb)
+static int io_read(resmgr_context_t *ctp, io_read_t *msg, void *ocb0)
 {
+    iofunc_ocb_t *ocb = (iofunc_ocb_t *)ocb0;
     int rc = iofunc_read_verify(ctp, msg, ocb, NULL);
     if (rc != EOK) return rc;
     if ((msg->i.xtype & _IO_XTYPE_MASK) != _IO_XTYPE_NONE) return ENOSYS;

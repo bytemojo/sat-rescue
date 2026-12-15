@@ -9,12 +9,29 @@
 #define SR_MSG_PILOT    0x0202          /* bridge -> flight */
 #define SR_MSG_CHAOS    0x0203          /* bridge -> supervisor */
 #define SR_MSG_QUERY    0x0204          /* status -> flight, read only */
+#define SR_MSG_CFG      0x0205          /* bridge -> flight/world/supervisor, test parameters */
 #define SR_SUPER_NAME   "satrescue/supervisor"
 #define SR_PULSE_CAMERA (_PULSE_CODE_MINAVAIL + 2)   /* camera heartbeat */
 
 #define SR_CHAOS_KILL_CAMERA 1
 #define SR_CHAOS_STRESS_ON   2
 #define SR_CHAOS_STRESS_OFF  3
+#define SR_CHAOS_COMMS_DROP  4          /* bridge stops forwarding pilot commands for a while   */
+#define SR_CHAOS_CORRUPT_SENSOR 5       /* world corrupts the next readings (flight rejects)    */
+#define SR_CHAOS_AUTOPILOT_OFF  6       /* flight drops the autopilot until the pilot re-asks   */
+#define SR_CHAOS_KILL_FLIGHT    7       /* supervisor kills flight and restarts it              */
+#define SR_CHAOS_COMMS_OFF      8
+#define SR_CHAOS_COMMS_ON       9
+#define SR_CHAOS_CAMERA_OFF     10
+#define SR_CHAOS_CAMERA_ON      11
+#define SR_CHAOS_AUTOPILOT_ON   12
+#define SR_CHAOS_SENSOR_OFF     13
+#define SR_CHAOS_SENSOR_ON      14
+#define SR_CHAOS_OVERLOAD_ON    15
+#define SR_CHAOS_OVERLOAD_OFF   16
+#define SR_CHAOS_AUTOPILOT_OFF_HELD 17
+#define SR_COMMS_DROP_SECONDS   8
+#define SR_FLIGHT_RESTART_DELAY_NS 1000000000ULL   /* deliberate, so the outage is visible */
 #define SR_STRESS_SECONDS    20
 #define SR_HOG_PRIORITY      10
 
@@ -31,7 +48,7 @@ typedef struct {
     uint16_t type, reserved;
     float    u[3];
     int32_t  level;
-    uint32_t isolate, restart;
+    uint32_t isolate, restart, upset, sensor_fault, sensor_noise_pct;
 } sr_exchange_msg_t;
 
 typedef struct {
@@ -58,9 +75,16 @@ typedef struct {
     uint32_t exec_us, jitter_us, jitter_max_us, deadline_misses;
     float    world_ipc_us;              /* measured flight -> world MsgSend */
     uint32_t camera_ok, camera_frames, camera_crashes, camera_down_ms, flat;
+    int32_t  job_phase;                 /* SR_JOB_*          */
+    float    job_progress;              /* 0..1 of the burn  */
+    uint32_t link_up, autopilot_on, camera_on, sensor_fault_on, overload_on;
+    sr_cfg_t cfg;
+    int32_t repair_phase;
+    float repair_progress;
 } sr_state_msg_t;
 
 typedef struct { uint16_t type, reserved; } sr_query_msg_t;
 typedef struct { uint16_t type, action; } sr_chaos_msg_t;
-typedef struct { uint32_t action, ok, hogs; } sr_chaos_reply_t;
+typedef struct { uint32_t action, ok, hogs, secs; } sr_chaos_reply_t;
+typedef struct { uint16_t type, reserved; uint32_t value; char key[32]; } sr_cfg_msg_t;
 #endif

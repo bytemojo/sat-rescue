@@ -46,6 +46,10 @@ int main(void)
         }
         last_cmd = sr_now_ns();
 
+        if (msg.ex.upset) sr_world_inject_upset(&world, SR_UPSET_TICKS);   /* judge fault, relayed by flight */
+        sr_world_set_sensor_fault(&world, msg.ex.sensor_fault);
+        sr_world_set_sensor_noise(&world, msg.ex.sensor_noise_pct);
+
         sr_world_reply_t rep;
         memset(&rep, 0, sizeof rep);
         rep.faults = sr_world_sense(&world, &rep.sensor);

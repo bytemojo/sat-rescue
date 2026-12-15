@@ -53,6 +53,18 @@ Open http://localhost:8080.
 `status` is a QNX resource manager. On the QNX machine run `cat /dev/satrescue` to read the flight
 computer's live state. It is read only.
 
+## Test bench
+
+Master Control includes held QNX switches, strict test parameters, presets, and downloadable mission
+telemetry. See [the test bench protocol](docs/test-bench.md). Browser exports and UI controls do not
+replace QNX measurements.
+
+## Master control
+Press **M** (or the top-left button) to show or hide the judges' panel inside the game: live QNX numbers, fault
+injection, raw flight data and sound. Labelled on/off switches (autopilot, protected flight priority, guide path, sound, raw data) and one-shot fault buttons, each tagged QNX or Browser. Click any panel title to fold it.
+**H** cycles the screen view: **Full**, **Overlay** (game plus a slim stats strip) and **Game only** (nothing but the game; the corner button or H brings the panels back).
+**N** mutes. **L** downloads the mission log (JSON; says which numbers are QNX and which are browser-computed). Sound effects are generated in the browser (no audio files).
+
 ## Chaos lab
 - **K** kills the camera process. flight is told by the kernel (disconnect pulse); supervisor restarts it after a deliberate 1.5 s.
 - **O** starts CPU-bound processes at priority 10 for 20 s.

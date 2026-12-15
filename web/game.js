@@ -1,27 +1,152 @@
 // The browser only sends pilot input and draws what the backend returns.
 import * as THREE from './vendor/three.module.js';
+import { sfx, sound } from './audio.js';
+import { createLog } from './log.js';
+import { createBench } from './bench.js';
+import { CONTRACTS, JOBS_READY, contractById, hasJob, settle, usd } from './missions.js';
 
 const $ = (id) => document.getElementById(id);
+const log = createLog();
+// Record an event in the mission log. origin: 'operator' (player or judges) or 'telemetry' (a change the flight computer reported).
+function ev(origin, type, text) { if (origin === 'operator' && inMenu) return; log.event(origin, type, text, window.srState ? window.srState.t : 0, performance.now()); }
 const PORT_Y = -3;                                  // same as backend/common/core.h
 // backend (up, forward, right) -> screen (x right, y up, z towards the viewer)
 const v3 = (p, out = new THREE.Vector3()) => out.set(p[2], p[0], -p[1]);
 
 // ---------- link ----------
 const keys = new Set();
-const USED = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyF', 'KeyR', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'Digit1', 'Digit2', 'Digit3', 'KeyK', 'KeyO', 'KeyP', 'KeyV', 'KeyT', 'KeyC', 'KeyG', 'Escape'];
+const USED = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyF', 'KeyR', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'Digit1', 'Digit2', 'Digit3', 'KeyK', 'KeyO', 'KeyP', 'KeyV', 'KeyT', 'KeyC', 'KeyG', 'KeyM', 'KeyN', 'KeyL', 'KeyB', 'KeyH', 'Escape'];
 let ws, seq = 0, level = 1, state = null, lastMsg = 0;
+let stale = false;                                   // a restart was asked for; ignore the old docked state until the world resets
+let burn = false, jobDoneAt = 0, lastJob = 0, jobFailLogged = false;     // burn: ask the flight computer to run the service job
 let flat = false, stressUntil = 0, stressMode = 0, restart = false, dockedAt = 0;
+let repairStepPending = false, repairAuto = false;
 
-function chaos(n) { if (ws && ws.readyState === 1) ws.send(`X ${n}`); }
+function chaos(n) { if (ws && ws.readyState === 1) { ws.send(`X ${n}`); ev('operator', 'fault-injection', ['', 'kill camera process', 'overload CPU (20 s)', 'overload stop', 'drop comms (8 s)', 'corrupt sensor readings', 'autopilot off', 'kill flight computer', 'comms off', 'comms on', 'camera off', 'camera on', 'autopilot on', 'sensor off', 'sensor on', 'overload on', 'overload off', 'autopilot off held'][n] || `chaos ${n}`); } }
+function sendCfg(key, value) {
+  if (ws && ws.readyState === 1) {
+    ws.send(`CFG ${key} ${Math.round(value)}`);
+    ev('operator', 'test-config', `${key}=${Math.round(value)}`);
+  }
+}
+
+// ---------- master control: the judges' panel, switched on and off inside the game ----------
+const bench = createBench();
+// One on/off switch: aria-checked drives the look, the pill shows the state in words.
+function setSw(id, on, text) {
+  const b = $(id);
+  b.setAttribute('aria-checked', String(on));
+  b.querySelector('.pill').textContent = text || (on ? 'ON' : 'OFF');
+}
+let masterOn = false;
+try { masterOn = localStorage.getItem('satrescue-master') === '1'; } catch { /* storage unavailable */ }
+// The button says ON only while the panel is actually on screen (Overlay and Game only hide it).
+function showMctl() {
+  const shown = masterOn && bench.mode === 'full';
+  $('mctl').textContent = `M \u00b7 Master control ${shown ? 'ON' : 'OFF'}`;
+  $('mctl').classList.toggle('on', shown);
+  $('mctl').setAttribute('aria-pressed', String(shown));
+}
+function setMaster(on) {
+  masterOn = on;
+  $('master').hidden = !on;
+  showMctl();
+  try { localStorage.setItem('satrescue-master', on ? '1' : '0'); } catch { /* ignore */ }
+}
+// M opens the panel. From Overlay or Game only it also brings the panels back first.
+function toggleMaster() {
+  if (bench.mode !== 'full') { bench.setMode('full'); setMaster(true); return; }
+  setMaster(!masterOn);
+}
+function toggleRaw() {
+  if (!masterOn) setMaster(true);
+  if (bench.mode !== 'full') bench.setMode('full');
+  $('raw').hidden = !$('raw').hidden;
+  setSw('rawbtn', !$('raw').hidden);
+}
+function setMuted(m) {
+  sound.setMuted(m);
+  setSw('mute', !m);
+  if (!m) sfx.on();
+}
+$('mctl').onclick = (e) => { toggleMaster(); e.currentTarget.blur(); };
+$('mclose').onclick = (e) => { setMaster(false); e.currentTarget.blur(); };
+$('rawbtn').onclick = (e) => { toggleRaw(); e.currentTarget.blur(); };
+$('mute').onclick = (e) => { setMuted(!sound.muted); e.currentTarget.blur(); };
+setMuted(sound.muted);
+setMaster(masterOn);
 function toggleFlat() {
   flat = !flat;
-  $('flat').textContent = `P \u00b7 Priority: ${flat ? 'FLAT (same as the hogs)' : 'PROTECTED'}`;
+  setSw('flat', !flat, flat ? 'OFF' : 'ON');
+  ev('operator', 'priority', flat ? 'flight priority set FLAT (same as the CPU hogs)' : 'flight priority set PROTECTED');
+  (flat ? sfx.off : sfx.on)();
 }
-$('kill').onclick = (e) => { chaos(1); e.target.blur(); };
-$('stress').onclick = (e) => { chaos(2); e.target.blur(); };
-$('flat').onclick = (e) => { toggleFlat(); e.target.blur(); };
+$('kill').onclick = (e) => { chaos(1); sfx.fault(); e.currentTarget.blur(); };
+$('stress').onclick = (e) => { chaos(2); sfx.fault(); e.currentTarget.blur(); };
+$('flat').onclick = (e) => { toggleFlat(); e.currentTarget.blur(); };
+let held = { comms: true, camera: true, sensor: false, overload: false };
+function toggleHeld(name) {
+  let action;
+  if (name === 'comms') { held.comms = !held.comms; action = held.comms ? 9 : 8; }
+  if (name === 'camera') { held.camera = !held.camera; action = held.camera ? 11 : 10; }
+  if (name === 'sensor') { held.sensor = !held.sensor; action = held.sensor ? 14 : 13; }
+  if (name === 'overload') { held.overload = !held.overload; action = held.overload ? 15 : 16; }
+  chaos(action);
+  sfx.fault();
+}
+$('sw-comms').onclick = (e) => { toggleHeld('comms'); e.currentTarget.blur(); };
+$('sw-camera').onclick = (e) => { toggleHeld('camera'); e.currentTarget.blur(); };
+$('sw-sensor').onclick = (e) => { toggleHeld('sensor'); e.currentTarget.blur(); };
+$('sw-overload').onclick = (e) => { toggleHeld('overload'); e.currentTarget.blur(); };
+
+const cfgInputs = [
+  ['cfg-sensor-noise', 'sensor_noise_pct', 'cfg-sensor-noise-v', '%'],
+  ['cfg-comms-loss', 'comms_loss_pct', 'cfg-comms-loss-v', '%'],
+  ['cfg-hog-count', 'hog_count', 'cfg-hog-count-v', ''],
+  ['cfg-overload-seconds', 'overload_seconds', 'cfg-overload-seconds-v', ' s'],
+  ['cfg-camera-restart', 'camera_restart_ms', 'cfg-camera-restart-v', ' ms'],
+];
+function setCfgValue(id, key, vid, unit, value) {
+  $(id).value = String(value);
+  $(vid).textContent = `${value}${unit}`;
+  sendCfg(key, value);
+}
+for (const [id, key, vid, unit] of cfgInputs) {
+  $(id).oninput = () => { $(vid).textContent = `${$(id).value}${unit}`; };
+  $(id).onchange = () => setCfgValue(id, key, vid, unit, $(id).value);
+}
+const presets = {
+  easy: [0, 0, 8, 20, 1500],
+  standard: [25, 5, 8, 20, 1500],
+  hostile: [75, 30, 16, 30, 3000],
+  demo: [50, 10, 16, 20, 1000],
+};
+for (const b of document.querySelectorAll('[data-preset]')) b.onclick = (e) => {
+  const values = presets[b.dataset.preset];
+  document.querySelectorAll('[data-preset]').forEach((x) => x.classList.toggle('on', x === b));
+  cfgInputs.forEach((cfg, i) => setCfgValue(cfg[0], cfg[1], cfg[2], cfg[3], values[i]));
+  e.currentTarget.blur();
+};
+$('scenario-load').onchange = (e) => {
+  const file = e.target.files && e.target.files[0];
+  if (!file) return;
+  file.text().then((text) => {
+    const scenario = JSON.parse(text);
+    if (scenario.format !== 'satrescue-scenario-v1' || !scenario.parameters) throw new Error('invalid scenario');
+    cfgInputs.forEach(([id, key, vid, unit]) => {
+      if (typeof scenario.parameters[key] === 'number') setCfgValue(id, key, vid, unit, scenario.parameters[key]);
+    });
+    $('log').textContent = 'QNX: scenario loaded and parameters sent';
+  }).catch(() => { $('log').textContent = 'QNX: scenario refused (invalid JSON or format)'; sfx.fault(); });
+};
+for (const [id, n] of [['x-drop', 4], ['x-upset', 5], ['x-auto', 6], ['x-kill', 7]]) $(id).onclick = (e) => { chaos(n); sfx.fault(); e.currentTarget.blur(); };
+$('repair-step').onclick = (e) => { repairStepPending = true; ev('operator', 'repair', 'advance repair step'); e.currentTarget.blur(); };
+$('repair-auto').onclick = (e) => { repairAuto = !repairAuto; e.currentTarget.classList.toggle('on', repairAuto); ev('operator', 'repair', repairAuto ? 'repair autonomous ON' : 'repair autonomous OFF'); e.currentTarget.blur(); };
+// What QNX did about each judge fault, and how long recovery took (times are browser clock; the events come from the flight computer's own reports).
+const fx = { drop: 0, upset: 0, rej0: 0, down: 0 };
 
 function setLevel(n) {
+  if (n !== level) ev('operator', 'scenario-faults', `fault level ${n} (master control override or contract start)`);
   level = n;
   document.querySelectorAll('button[data-l]').forEach((b) => b.classList.toggle('on', +b.dataset.l === n));
 }
@@ -30,31 +155,52 @@ addEventListener('keydown', (e) => {
   if (!USED.includes(e.code)) return;
   if (e.code === 'Escape') { if (inMenu && wheelBack) wheelBack(); else openMenu(); return; }
   if (inMenu) return;                                // menu uses normal Tab / Enter
-  if (e.code === 'KeyV') { if (!e.repeat) $('raw').hidden = !$('raw').hidden; return; }
+  if (e.code === 'KeyV') { if (!e.repeat) toggleRaw(); return; }
+  if (e.code === 'KeyM') { if (!e.repeat) toggleMaster(); return; }
+  if (e.code === 'KeyH') { if (!e.repeat) { bench.cycle(); sfx.click(); } return; }
+  if (e.code === 'KeyN') { if (!e.repeat) setMuted(!sound.muted); return; }
+  if (e.code === 'KeyL') { if (!e.repeat) downloadLog(); return; }
   e.preventDefault();
   keys.add(e.code);
   if (e.code.startsWith('Digit')) setLevel(+e.code.slice(5));
   if (e.repeat) return;
-  if (e.code === 'KeyK') chaos(1);
-  if (e.code === 'KeyO') chaos(2);
+  if (e.code === 'KeyK') { chaos(1); sfx.fault(); }
+  if (e.code === 'KeyO') { chaos(2); sfx.fault(); }
   if (e.code === 'KeyP') toggleFlat();
-  if (e.code === 'KeyR') { restart = true; autoUsed = auto; }
-  if (e.code === 'KeyT') setAuto(!auto);
-  if (e.code === 'KeyC') nextView();
-  if (e.code === 'KeyG') toggleGuide();
+  if (e.code === 'KeyR') { resetJob(); restart = true; stale = true; autoUsed = auto; hideComplete(); log.start(curContract, assist, performance.now()); }
+  if (e.code === 'KeyT') { setAuto(!auto); (auto ? sfx.on : sfx.off)(); }
+  if (e.code === 'KeyB') toggleBurn();
+  if (e.code === 'KeyC') { nextView(); sfx.click(); }
+  if (e.code === 'KeyG') { toggleGuide(); sfx.click(); }
   if (MOVES.includes(e.code)) setAuto(false);       // any thrust key takes control back
 });
 addEventListener('keyup', (e) => keys.delete(e.code));
 
 // Autopilot runs in the flight computer; this only asks for it.
 const MOVES = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'];
-let auto = false, autoUsed = false;
-function setAuto(on) {
+// Service job (contract 1: deorbit). The burn itself runs in the QNX flight computer; this only asks for it.
+function resetJob() { burn = false; jobDoneAt = 0; jobFailLogged = false; }
+function toggleBurn() {
+  if (inMenu || completeOn || stale || !state || state.outcome !== 1 || !hasJob(curContract)) return;
+  if (state.job < 1 || state.job > 2) return;                 // only when READY or BURNING
+  burn = !burn;
+  (burn ? sfx.on : sfx.off)();
+  ev('operator', 'job', burn ? 'deorbit burn START' : 'deorbit burn PAUSE');
+}
+let auto = false, autoUsed = false, auto0 = false;
+function setAuto(on, sync = false) {
   auto = on;
   if (on) autoUsed = true;
+  if (on !== auto0) {
+    ev('operator', 'autopilot', on ? 'autopilot ON' : 'autopilot OFF');
+    if (!sync) chaos(on ? 12 : 17);
+  }
+  auto0 = on;
   $('auto').textContent = `T \u00b7 Autopilot ${on ? 'ON' : 'OFF'}`;
   $('auto').classList.toggle('on', on);
+  setSw('sw-auto', on);
 }
+$('sw-auto').onclick = (e) => { setAuto(!auto); (auto ? sfx.on : sfx.off)(); e.currentTarget.blur(); };
 const VIEWS = ['Follow', 'Orbital', 'Cockpit', 'Inspection'];
 let view = 0;
 function nextView() {
@@ -71,7 +217,7 @@ const DIFFS = ['', 'Cadet', 'Pilot', 'Emergency'];
 const NAMES = ['', 'Training Buddy', 'Grandpa Scope', 'Naija Eagle'];
 const AWARDS = { first: 'First contact: dock once', noise: 'Signal from noise: finish on Pilot', calm: 'Cool head: finish on Emergency',
   saver: 'Fuel saver: dock with over 60% fuel', blind: 'Flying blind: dock after losing the camera', nonet: 'No safety net: dock with assist off' };
-let save = { last: { m: 1, d: 1, a: true }, awards: [], times: {} };
+let save = { last: { c: 1, a: true }, awards: [], times: {}, cash: 0, pay: {} };
 try { save = { ...save, ...JSON.parse(localStorage.getItem('satrescue') || '{}') }; } catch { /* storage unavailable */ }
 const store = () => { try { localStorage.setItem('satrescue', JSON.stringify(save)); } catch { /* ignore */ } };
 
@@ -104,32 +250,41 @@ function showWheel(slots, back, focus = 'top') {
   }));
   $('wheel').querySelector(`.${focus}`).focus();
 }
-const tag = () => `${NAMES[save.last.m]} \u00b7 ${DIFFS[save.last.d]}${save.last.a ? '' : ' \u00b7 assist off'}`;
+if (!save.last || !save.last.c) save.last = { c: 1, a: true };      // older saves used mission + difficulty
+let curContract = contractById(save.last.c);
+const tag = () => `${contractById(save.last.c).name}${save.last.a ? '' : ' \u00b7 assist off'}`;
 function mainMenu() {
   showMenu([
-    entry('Play', '', missionMenu),
-    entry('Continue', tag(), () => start(save.last.m, save.last.d, save.last.a)),
-    entry('Select Mission', '', missionMenu),
+    entry('Play', '', contractMenu),
+    entry('Continue', tag(), () => start(save.last.c, save.last.a)),
+    entry('Contracts', usd(save.cash || 0) + ' earned', contractMenu),
     entry('Achievements', '', awardsMenu),
   ]);
 }
-function missionMenu() {
-  showWheel([
-    ['top', 'Training Buddy', 'practice satellite', () => difficultyMenu(1)],
-    ['left', 'Grandpa Scope', 'ageing telescope', () => difficultyMenu(2)],
-    ['right', 'Naija Eagle', 'comms satellite', () => difficultyMenu(3)],
-    ['bottom', 'Return', '', mainMenu],
-  ], mainMenu);
+function contractMenu() {
+  showMenu([
+    ...CONTRACTS.map((c) => entry(`${c.id}  ${c.name}`, usd(c.payout), () => briefing(c.id))),
+    entry('Return', '', mainMenu),
+  ]);
+  wheelBack = mainMenu;
 }
-function difficultyMenu(m, focus = 'top') {
-  const go = (d) => () => start(m, d, assist);
-  showWheel([
-    ['top', 'Cadet', 'no systems failing', go(1)],
-    ['left', 'Pilot', '1 failure: noisy sensors', go(2)],
-    ['right', 'Emergency', '3 failures at once', go(3)],
-    ['bottom', `Assist ${assist ? 'ON' : 'OFF'}`, assist ? 'QNX collision guard' : 'no collision guard', () => { assist = !assist; difficultyMenu(m, 'bottom'); }],
-    ['back', 'Return', '', missionMenu],
-  ], missionMenu, focus);
+// Contract briefing: what the client wants, what it pays, what is going to fail.
+function briefing(id, focus = 0) {
+  const c = contractById(id);
+  const best = save.pay[id] ? usd(save.pay[id]) : '-';
+  const row = (a, b) => `<div><span>${a}</span><span>${b}</span></div>`;
+  showMenu([
+    entry('Accept contract', usd(c.payout), () => start(id, assist)),
+    entry(`Assist ${assist ? 'ON' : 'OFF'}`, assist ? 'QNX collision guard' : 'no collision guard', () => { assist = !assist; briefing(id, 1); }),
+    entry('Return', '', contractMenu),
+  ], focus);
+  wheelBack = contractMenu;
+  $('sheet').hidden = false;
+  $('sheet').innerHTML = `<h3>CONTRACT ${c.id}: ${c.name.toUpperCase()}</h3>${row('Client', c.client)}${row('Target', NAMES[c.sat])}`
+    + `<h3>OBJECTIVES</h3>${row('1', c.objective)}${row('2', c.job)}`
+    + (JOBS_READY || hasJob(c) ? '' : '<small>Service jobs are still being built: for now this contract completes when you dock.</small>')
+    + `<h3>CONDITIONS</h3>${row('Faults', ['', 'none', 'noisy sensors', 'noise, radiation, stuck thruster'][c.level])}`
+    + row('Time limit', c.timeLimit ? `${c.timeLimit} s` : 'none') + row('Payout', usd(c.payout)) + row('Your best', best);
 }
 function awardsMenu() {
   const rows = (title, list) => `<h3>${title}</h3>${list.map(([a, b]) => `<div><span>${a}</span><span>${b}</span></div>`).join('')}`;
@@ -140,7 +295,7 @@ function awardsMenu() {
     const t = off && !(on <= off) ? off : on;
     return t ? `${t.toFixed(1)} s${t === off && off !== on ? ' *' : ''}` : '-';
   };
-  $('sheet').innerHTML = rows('ACHIEVEMENTS', Object.entries(AWARDS).map(([k, t]) => [t, save.awards.includes(k) ? '\u2605' : '\u2606']))
+  $('sheet').innerHTML = rows('EARNINGS', [['Total earned', usd(save.cash || 0)]]) + rows('ACHIEVEMENTS', Object.entries(AWARDS).map(([k, t]) => [t, save.awards.includes(k) ? '\u2605' : '\u2606']))
     + '<h3>BEST TIMES ON THIS COMPUTER</h3><table><tr><th></th>' + [1, 2, 3].map((d) => `<th>${DIFFS[d]}</th>`).join('') + '</tr>'
     + [1, 2, 3].map((m) => `<tr><td>${NAMES[m]}</td>${[1, 2, 3].map((d) => `<td>${time(m, d)}</td>`).join('')}</tr>`).join('')
     + '</table><small>* assist off</small>';
@@ -162,19 +317,24 @@ addEventListener('keydown', (e) => {
   list[(i + (e.code === 'ArrowDown' ? 1 : list.length - 1)) % list.length].focus();
 });
 function openMenu() {
+  hideComplete();
   inMenu = true;
   document.body.classList.add('menu');
   keys.clear();
   $('menu').hidden = false;
   mainMenu();
 }
-function start(m, d, a) {
-  mission = m;
+function start(cid, a) {
+  curContract = contractById(cid);
+  mission = curContract.sat;
   assist = a;
-  setLevel(d);
-  save.last = { m, d, a };
+  hideComplete();
+  resetJob();
+  setLevel(curContract.level);
+  save.last = { c: cid, a };
   store();
-  restart = true;
+  restart = true; stale = true;
+  log.start(curContract, assist, performance.now());
   setAuto(false);
   autoUsed = false;
   inMenu = false;
@@ -189,22 +349,150 @@ function recordDock(s) {
   for (const x of got) if (x && !save.awards.includes(x)) save.awards.push(x);
   const key = `${mission}-${s.level}-${assist ? 1 : 0}`;
   if (!save.times[key] || s.t < save.times[key]) save.times[key] = s.t;
-  save.last = { m: Math.min(3, mission + 1), d: Math.min(3, s.level + 1), a: assist };
   store();
 }
+
+// ---------- mission log download ----------
+function downloadLog() {
+  const data = log.toJSON();
+  if (!data) { sfx.fault(); return; }
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 1)], { type: 'application/json' }));
+  a.download = log.filename();
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+function downloadBlob(name, text, type) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([text], { type }));
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+function downloadCsv() {
+  const data = log.toJSON();
+  if (!data) { sfx.fault(); return; }
+  const cols = ['t_s','wall_ms','source','dist_m','closing_m_s','outcome','fuel_pct','priority','misses','jitter_us','jitter_max_us','camera_ok','rejected'];
+  const esc = (v) => `"${String(v ?? '').replaceAll('"','""')}"`;
+  const rows = data.samples.map((s) => cols.map((c) => esc(s[c])).join(','));
+  downloadBlob(`satrescue-${curContract.id}-telemetry.csv`, [cols.join(','), ...rows].join('\n'), 'text/csv');
+}
+function downloadReport() {
+  const data = log.toJSON();
+  if (!data) { sfx.fault(); return; }
+  const report = {
+    format: 'satrescue-test-report-v1',
+    source: data.source,
+    scenario: curContract,
+    thresholds: { protected_max_misses: 0, camera_recovery_ms: 3000, flight_recovery_ms: 3000 },
+    measurements: {
+      misses: state ? state.misses : null,
+      jitter_max_us: state ? state.jitter_max_us : null,
+      camera_down_ms: state ? state.camera_down_ms : null,
+    },
+    pass_fail: {
+      protected_mode: state && state.flat === 0 ? 'not measured in this run' : 'not measured',
+      camera_recovery: state && state.camera_crashes ? 'not measured' : 'not measured',
+      flight_recovery: 'not measured',
+    },
+    note: data.note,
+  };
+  downloadBlob(`satrescue-${curContract.id}-test-report.json`, JSON.stringify(report, null, 2), 'application/json');
+}
+function downloadScenario() {
+  const scenario = {
+    format: 'satrescue-scenario-v1',
+    preset: 'current',
+    parameters: Object.fromEntries(cfgInputs.map(([id,key]) => [key, Number($(id).value)])),
+  };
+  downloadBlob(`satrescue-${curContract.id}-scenario.json`, JSON.stringify(scenario, null, 2), 'application/json');
+}
+$('c-log').onclick = (e) => { downloadLog(); e.currentTarget.blur(); };
+$('logbtn').onclick = (e) => { downloadLog(); e.currentTarget.blur(); };
+$('csvbtn').onclick = (e) => { downloadCsv(); e.currentTarget.blur(); };
+$('reportbtn').onclick = (e) => { downloadReport(); e.currentTarget.blur(); };
+$('scenariobtn').onclick = (e) => { downloadScenario(); e.currentTarget.blur(); };
+
+// ---------- contract complete screen ----------
+let completeOn = false;
+function hideComplete() { completeOn = false; $('complete').hidden = true; }
+function showComplete(s) {
+  completeOn = true;
+  const c = curContract, r = settle(c, { fuelLeft: s.fuel, time: s.t });
+  save.cash = (save.cash || 0) + r.total;
+  save.pay[c.id] = Math.max(save.pay[c.id] || 0, r.total);
+  save.last = { c: Math.min(CONTRACTS.length, c.id + 1), a: assist };
+  store();
+  const live = s.source === 'qnx';
+  log.finish({ outcome: 'docked', sim_time_s: Math.round(s.t * 10) / 10, fuel_left_pct: Math.round(s.fuel * 10) / 10,
+    payout_lines: r.lines.map(([label, amount]) => ({ label, usd: amount })), payout_total_usd: r.total,
+    source: s.source, deadline_misses: live ? s.misses : null, jitter_max_us: live ? s.jitter_max_us : null,
+    rejected_readings: s.rejected, camera_crashes: s.camera_crashes, autopilot_used: autoUsed, assist, job: hasJob(c) ? { kind: c.jobKind, phase: 'done', fuel_after_job_pct: Math.round(s.fuel * 10) / 10 } : null });
+  const row = (a, b, cls = '') => `<div class="row"><b>${a}</b><b class="${cls}">${b}</b></div>`;
+  $('c-name').textContent = c.name;
+  $('c-client').textContent = `${c.client} \u00b7 ${NAMES[c.sat]} \u00b7 ${s.t.toFixed(1)} s`;
+  $('c-lines').innerHTML = r.lines.map(([a, v]) => row(a, usd(v), v < 0 ? 'neg' : '')).join('');
+  $('c-total').textContent = usd(r.total);
+  $('c-src').textContent = live ? 'LIVE: QNX 8.0' : 'TEST SERVER: NOT QNX';
+  $('c-qnx').innerHTML = (live
+    ? row('Deadline misses', s.misses, s.misses ? 'bad' : 'good') + row('Max jitter', `${s.jitter_max_us} \u00b5s`)
+    : row('Deadline misses', 'n/a (no QNX)') + row('Max jitter', 'n/a (no QNX)'))
+    + row('Bad readings rejected', s.rejected) + row('Camera crashes', s.camera_crashes);
+  $('c-next').hidden = c.id >= CONTRACTS.length;
+  $('c-next').textContent = `Next: ${contractById(Math.min(CONTRACTS.length, c.id + 1)).name}`;
+  $('complete').hidden = false;
+  (c.id >= CONTRACTS.length ? $('c-menu') : $('c-next')).focus();
+}
+$('jobbtn').onclick = (e) => { toggleBurn(); e.currentTarget.blur(); };
+$('c-next').onclick = () => start(Math.min(CONTRACTS.length, curContract.id + 1), assist);
+$('c-retry').onclick = () => { hideComplete(); resetJob(); restart = true; stale = true; autoUsed = auto; log.start(curContract, assist, performance.now()); document.activeElement.blur(); };
+$('c-menu').onclick = () => { openMenu(); contractMenu(); };
 
 function connect() {
   ws = new WebSocket(`ws://${location.host}/ws`);
   ws.onmessage = (e) => {
     const m = JSON.parse(e.data);
-    if (m.error) { state = null; return; }
-    if (m.event) {                                   // answer from the QNX supervisor
-      const what = ['', 'camera killed', 'overload', 'overload stopped'][m.event];
-      $('log').textContent = `QNX: ${what} ${m.ok ? 'OK' : 'refused'}${m.event === 2 && m.ok ? `, ${m.hogs} hog processes` : ''}`;
+    if (m.error) {                                   // flight computer is not answering (killed, restarting)
+      if (!fx.down) { fx.down = performance.now(); $('log').textContent = 'QNX: flight computer not answering, supervisor is restarting it'; ev('telemetry', 'flight', 'flight computer not answering'); }
+      state = null; return;
+    }
+    if (fx.down) {
+      const ms = Math.round(performance.now() - fx.down);
+      $('log').textContent = `QNX: flight computer back after ${ms} ms (restarted by the supervisor, includes a deliberate 1 s delay)`;
+      ev('telemetry', 'flight', `flight computer restarted, outage ${ms} ms`);
+      fx.down = 0;
+    }
+    if (m.event) {                                   // answer from the QNX supervisor, bridge or flight computer
+      const what = ['', 'camera killed', 'overload', 'overload stopped', 'comms dropped', 'sensor readings corrupted', 'autopilot dropped', 'flight computer killed', 'comms off', 'comms on', 'camera off', 'camera on', 'autopilot on', 'sensor off', 'sensor on', 'overload on', 'overload off', 'autopilot off held'][m.event];
+      $('log').textContent = `QNX: ${what} ${m.ok ? 'OK' : (m.event === 6 ? 'refused (autopilot was not on)' : 'refused')}${m.event === 2 && m.ok ? `, ${m.hogs} hog processes` : ''}`;
+      if (m.ok && m.event === 4) { fx.drop = performance.now(); $('log').textContent = `QNX: comms dropped for ${m.secs} s: commands are not getting through`; }
+      if (m.ok && m.event === 5) { fx.upset = performance.now(); fx.rej0 = state ? state.rejected : 0; }
+      ev('telemetry', 'fault-injection-result', $('log').textContent);
       if (m.event === 2 && m.ok) { stressMode = flat ? 1 : 0; stressUntil = performance.now() + 20000; restartCounters(); }
       return;
     }
     state = window.srState = m;
+    if (typeof m.link_up === 'number') { held.comms = m.link_up === 1; setSw('sw-comms', held.comms); }
+    if (typeof m.camera_on === 'number') { held.camera = m.camera_on === 1; setSw('sw-camera', held.camera); }
+    if (typeof m.sensor_fault_on === 'number') { held.sensor = m.sensor_fault_on === 1; setSw('sw-sensor', held.sensor); }
+    if (typeof m.overload_on === 'number') { held.overload = m.overload_on === 1; setSw('sw-overload', held.overload); }
+    if (typeof m.autopilot_on === 'number' && m.autopilot_on !== (auto ? 1 : 0)) setAuto(m.autopilot_on === 1, true);
+    if (m.cfg) {
+      const cfgMap = [
+        ['cfg-sensor-noise', m.cfg.sensor_noise_pct, 'cfg-sensor-noise-v', '%'],
+        ['cfg-comms-loss', m.cfg.comms_loss_pct, 'cfg-comms-loss-v', '%'],
+        ['cfg-hog-count', m.cfg.hog_count, 'cfg-hog-count-v', ''],
+        ['cfg-overload-seconds', m.cfg.overload_seconds, 'cfg-overload-seconds-v', ' s'],
+        ['cfg-camera-restart', m.cfg.camera_restart_ms, 'cfg-camera-restart-v', ' ms'],
+      ];
+      for (const [id, value, vid, unit] of cfgMap) {
+        if (typeof value === 'number') { $(id).value = String(value); $(vid).textContent = `${value}${unit}`; }
+      }
+    }
     lastMsg = performance.now();
   };
   ws.onclose = () => { state = null; setTimeout(connect, 1000); };
@@ -219,7 +507,10 @@ setInterval(() => {
   const up = axis(['ArrowUp'], ['ArrowDown']);
   const fwd = axis(['KeyW'], ['KeyS']);
   const right = axis(['KeyD', 'ArrowRight'], ['KeyA', 'ArrowLeft']);
-  const flags = (keys.has('Space') ? 1 : 0) | (keys.has('KeyF') ? 2 : 0) | (restart ? 4 : 0) | (flat ? 8 : 0) | (assist ? 0 : 16) | (auto ? 32 : 0);
+  let repairFlags = 0;
+  if (repairStepPending) { repairFlags |= 128; repairStepPending = false; }
+  if (repairAuto) repairFlags |= 256;
+  const flags = (keys.has('Space') ? 1 : 0) | (keys.has('KeyF') ? 2 : 0) | (restart ? 4 : 0) | (flat ? 8 : 0) | (assist ? 0 : 16) | (auto ? 32 : 0) | (burn ? 64 : 0) | repairFlags;
   restart = false;
   ws.send(`P ${++seq} ${up} ${fwd} ${right} ${flags} ${level}`);
 }, 1000 / 30);
@@ -306,6 +597,10 @@ for (const side of [-1, 1]) {
   add(wing, new THREE.BoxGeometry(6.3, 0.1, 0.12), dark);
   target.add(wing);
 }
+const reentry = glow(6, [[0, 'rgba(255,200,120,0.95)'], [0.35, 'rgba(255,110,30,0.55)'], [1, 'rgba(255,60,0,0)']]);
+reentry.material.opacity = 0;
+reentry.position.set(0, 0, 1.5);
+target.add(reentry);
 add(target, new THREE.TorusGeometry(0.7, 0.12, 12, 40), mat(0x39d98a, 0.2, 0.4, 0x1f8f57), 0, 0, -PORT_Y);
 add(target, new THREE.CylinderGeometry(0.45, 0.45, 1.2, 24), dark, 0, 0, 2.3).rotation.x = Math.PI / 2;
 const lamp = add(target, new THREE.SphereGeometry(0.16), mat(0xff4d5e, 0, 1, 0xff2a3d), 0, 1.3, 1.6);
@@ -514,7 +809,9 @@ function toggleGuide() {
   guideOn = !guideOn;
   $('guide').classList.toggle('on', guideOn);
   $('guide').setAttribute('aria-pressed', String(guideOn));
+  setSw('sw-guide', guideOn);
 }
+$('sw-guide').onclick = (e) => { toggleGuide(); sfx.click(); e.currentTarget.blur(); };
 $('guide').onclick = (e) => { toggleGuide(); e.currentTarget.blur(); };
 const guidePts = (() => {
   const p = [9, -80, -11], pts = [];               // same start as the backend
@@ -586,7 +883,7 @@ function updateGuide(now) {
 
 const err = (a, b) => `${Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]).toFixed(2)} m`;
 const goal = new THREE.Vector3(), look = new THREE.Vector3();
-let prev = performance.now(), shown = 0;
+let prev = performance.now(), shown = 0, lastOutcome = 0, lastAlarms = 0, lastFaults = 0, lastCam = 1, lastFlat = 0;
 function draw(now) {
   requestAnimationFrame(draw);
   const dt = Math.min((now - prev) / 1000, 0.1);
@@ -596,9 +893,16 @@ function draw(now) {
   $('badge').textContent = badge[0];
   $('badge').style.color = badge[1];
   if (inMenu) $('link').textContent = badge[0];
+  $('mlink').textContent = badge[0];
+  $('mlink').style.color = badge[1];
 
   if (fresh) {
     v3(state.p, goal);
+    const fall = Math.pow(state.job_progress || 0, 1.5) * 85;       // deorbit: the docked pair sinks towards Earth
+    goal.y -= fall;
+    target.position.y = -fall;
+    reentry.material.opacity = Math.min(1, (state.job_progress || 0) * 1.6) * (0.7 + 0.3 * Math.random());
+    reentry.scale.setScalar(5 + (state.job_progress || 0) * 14);
     bot.position.lerp(goal, bot.position.distanceTo(goal) > 20 ? 1 : 1 - Math.exp(-20 * dt));
     for (const j of jets) {
       j.mesh.visible = state.u[j.i] * j.sign > 0.05;
@@ -640,7 +944,7 @@ function draw(now) {
   }
   if (camera.fov !== fov) { camera.fov = fov; camera.updateProjectionMatrix(); }
   bot.visible = !onboard;
-  $('nosig').hidden = !(onboard && state && state.camera_ok !== 1);
+  $('nosig').hidden = !(onboard && state && (state.camera_ok !== 1 || (state.alarms & 16)));
   updateGuide(now);
   renderer.render(scene, camera);
 
@@ -657,6 +961,7 @@ function draw(now) {
   $('ferr').textContent = err(state.est, p);
   $('rej').textContent = state.rejected;
   if (!$('raw').hidden) $('raw').textContent = `RAW FLIGHT DATA (${state.source})\n${Object.entries(state).map(([k, v]) => `${k.padEnd(16)} ${Array.isArray(v) ? v.join(', ') : v}`).join('\n')}`;
+  if (!inMenu && !stale) log.sample(state, { dist, closing, auto }, now);
   drawAim(p);
   const camOk = state.camera_ok === 1;
   $('cam').textContent = camOk ? `CAMERA OK \u00b7 frame ${state.camera_frames}` : 'CAMERA OFFLINE: fly on instruments';
@@ -669,14 +974,79 @@ function draw(now) {
     $(`j${stressMode}`).textContent = `${peak} \u00b5s`;
   }
   // next level a few seconds after a successful dock
-  if (outcome !== 1) dockedAt = 0;
+  if (outcome !== 1) { dockedAt = 0; stale = false; burn = false; jobDoneAt = 0; jobFailLogged = false; if (completeOn) hideComplete(); }
+  else if (stale) dockedAt = 0;
   else if (!inMenu && !dockedAt) { dockedAt = now; recordDock(state); }
-  else if (!inMenu && mission < 3 && lv === level && now - dockedAt > 4000) { mission++; setLevel(Math.min(3, lv + 1)); restart = true; autoUsed = auto; dockedAt = 0; }
+  else if (!inMenu && !completeOn && hasJob(curContract)) {
+    if (state.job === 3) { if (!jobDoneAt) jobDoneAt = now; else if (now - jobDoneAt > 2500) showComplete(state); }
+    else jobDoneAt = 0;
+  }
+  else if (!inMenu && !completeOn && now - dockedAt > 1800) showComplete(state);
+  const jobbed = hasJob(curContract) && outcome === 1 && !stale && !inMenu && !completeOn;
+  $('job').hidden = !jobbed;
+  if (jobbed) {
+    if (auto) setAuto(false);                        // docking is done; the autopilot has nothing left to fly
+    const names = ['', 'READY: ' + curContract.job, 'BURNING: pushing the pair out of orbit', 'DEORBIT COMPLETE', 'OUT OF FUEL: job failed'];
+    $('job-name').textContent = names[state.job] || '';
+    $('job-fill').style.width = `${Math.round(state.job_progress * 100)}%`;
+    $('job-pct').textContent = `${Math.round(state.job_progress * 100)} %`;
+    $('job-fuel').textContent = `${state.fuel.toFixed(0)} %`;
+    $('job').classList.toggle('done', state.job === 3);
+    $('job').classList.toggle('failed', state.job === 4);
+    $('jobbtn').hidden = state.job === 3 || state.job === 4;
+    $('jobbtn').textContent = state.job === 2 ? 'B \u00b7 Pause burn' : 'B \u00b7 Start burn';
+    if (state.job === 4 && !jobFailLogged) {
+      jobFailLogged = true;
+      log.finish({ outcome: 'job-failed', sim_time_s: Math.round(state.t * 10) / 10, fuel_left_pct: 0, source: state.source, payout_total_usd: 0 });
+    }
+  }
   const live = state.source === 'qnx';
   for (const id of ['priority', 'exec_us', 'jitter_us', 'jitter_max_us', 'misses', 'world_ipc_us', 'ipc_us']) {
-    $(id).textContent = live ? state[id] + (id.endsWith('_us') ? ' \u00b5s' : '') : 'n/a';
+    $(id).textContent = live ? Number(state[id]).toLocaleString('en-US') + (id.endsWith('_us') ? ' \u00b5s' : '') : 'n/a';
   }
+  $('misses').classList.toggle('bad', live && state.misses > 0);
+  $('misses').classList.toggle('good', live && state.misses === 0);
+  bench.updateStrip({ link: [badge[0], badge[1], !fresh ? 'bad' : live ? 'good' : 'warn'], cmdOk: !(alarms & 16), auto, camOk, live, misses: state.misses,
+    jitterMax: state.jitter_max_us, fuel: state.fuel, job: jobbed ? state.job_progress : null });
+  if (!inMenu) {                                     // sounds for events the flight computer reports
+    if (outcome !== lastOutcome) { if (outcome === 1) { sfx.success(); sfx.cash(); } else if (outcome > 1) sfx.failure(); }
+    if ((alarms & 1) && !(lastAlarms & 1)) sfx.warn();
+    if ((faults & 4) && !(lastFaults & 4)) sfx.fault();
+    if (!stale) {                                    // events for the mission log, from what the flight computer reported
+      if (outcome !== lastOutcome) {
+        ev('telemetry', 'outcome', ['flying', 'docked', 'collision', 'lost'][outcome] || String(outcome));
+        if (outcome > 1) log.finish({ outcome: outcome === 2 ? 'crashed' : 'lost', sim_time_s: Math.round(state.t * 10) / 10, fuel_left_pct: Math.round(state.fuel * 10) / 10, source: state.source, payout_total_usd: 0 });
+      }
+      for (const [bit, name] of [[1, 'thruster fault detected'], [2, 'collision guard took control'], [4, 'world link lost'], [8, 'autopilot flying'], [16, 'command link lost, holding position']]) {
+        if ((alarms & bit) !== (lastAlarms & bit)) ev('telemetry', 'alarm', `${name}: ${alarms & bit ? 'ON' : 'OFF'}`);
+      }
+      for (const [bit, name] of [[1, 'sensor noise'], [2, 'thruster stuck'], [4, 'radiation upset']]) {
+        if ((faults & bit) !== (lastFaults & bit)) ev('telemetry', 'fault', `${name}: ${faults & bit ? 'ON' : 'OFF'}`);
+      }
+      if (state.job !== lastJob) ev('telemetry', 'job', ['', 'ready', 'burning', 'done', 'failed: out of fuel'][state.job] || String(state.job));
+      if (state.camera_ok !== lastCam) ev('telemetry', 'camera', state.camera_ok ? `camera OK (crashes ${state.camera_crashes}, down ${state.camera_down_ms} ms)` : 'camera lost');
+      if (state.flat !== lastFlat) ev('telemetry', 'priority', `flight priority now ${state.priority} (${state.flat ? 'flat' : 'protected'})`);
+    }
+  }
+  if (!inMenu) {                                     // recovery messages for the judge faults
+    if ((alarms & 16) !== (lastAlarms & 16) && fx.drop) {
+      if (alarms & 16) $('log').textContent = 'QNX: command link lost, flight computer is holding position';
+      else { $('log').textContent = `QNX: link restored, control returned after ${Math.round(now - fx.drop)} ms`; fx.drop = 0; }
+    }
+    if ((faults & 4) !== (lastFaults & 4) && fx.upset) {
+      if (faults & 4) $('log').textContent = 'QNX: sensor readings corrupted, flight computer is rejecting them';
+      else { $('log').textContent = `QNX: readings clean again after ${Math.round(now - fx.upset)} ms, ${state.rejected - fx.rej0} bad readings rejected`; fx.upset = 0; }
+    }
+    if (auto && (lastAlarms & 8) && !(alarms & 8) && !(alarms & 16)) {   // the flight computer dropped the autopilot (judge fault): hand over to the pilot
+      setAuto(false);
+      $('log').textContent = 'QNX: autopilot dropped out. Fly by hand, or press T to re-engage';
+      sfx.warn();
+    }
+  }
+  lastCam = state.camera_ok; lastFlat = state.flat; lastJob = state.job;
+  lastOutcome = outcome; lastAlarms = alarms; lastFaults = faults;
   $('alert').textContent = [
+    alarms & 16 ? 'COMMAND LINK LOST: QNX FLIGHT COMPUTER HOLDING POSITION' : '',
     alarms & 4 ? 'WORLD LINK LOST' : '',
     alarms & 8 ? `AUTOPILOT: ${live ? 'QNX FLIGHT COMPUTER' : 'TEST SERVER'} IS FLYING` : '',
     alarms & 2 ? 'COLLISION GUARD HAS CONTROL: TOO FAST' : '',
@@ -684,12 +1054,16 @@ function draw(now) {
     faults & 4 ? 'RADIATION: SENSOR READING CORRUPTED' : '',
   ].filter(Boolean).join('\n');
   $('result').textContent = ['',
-    `DOCKED. ${NAMES[mission]} rescued.\n${DIFFS[lv]}, fuel left ${state.fuel.toFixed(0)}%.\n${mission < 3 ? 'Next mission starting...' : 'All missions complete. Press R.'}`,
+    `DOCKED. ${NAMES[mission]} secured.\nFuel left ${state.fuel.toFixed(0)}%.`,
     'COLLISION. Mission lost.\nPress R to retry.',
     'DRIFTED OUT OF RANGE.\nPress R to retry.'][outcome];
-  if (inMenu) { $('result').textContent = ''; $('alert').textContent = ''; }
-  $('result').style.color = outcome === 1 ? '#39d98a' : '#ff4d5e';
+  if (inMenu || completeOn) { $('result').textContent = ''; $('alert').textContent = ''; }
+  if (outcome === 1 && hasJob(curContract) && !stale && !inMenu && !completeOn) {
+    $('result').textContent = ['', 'DOCKED.\nPress B to start the deorbit burn.', '', 'DEORBIT COMPLETE.\nThe satellite is falling to reentry.', 'OUT OF FUEL.\nThe satellite is still in orbit. Press R to retry.'][state.job] || '';
+  }
+  $('result').style.color = outcome === 1 && state.job !== 4 ? '#39d98a' : '#ff4d5e';
 }
+bench.init(showMctl);
 openMenu();
 connect();
 requestAnimationFrame(draw);

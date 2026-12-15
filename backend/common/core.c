@@ -32,6 +32,21 @@ int sr_pilot_valid(const sr_pilot_t *c)
     return c->level >= 1 && c->level <= 3;
 }
 
+uint32_t sr_cfg_clamp(const char *key, uint32_t value)
+{
+    if (!key) return 0;
+    if (!strcmp(key, "hog_count")) return value < 1 ? 1 : (value > 32 ? 32 : value);
+    if (!strcmp(key, "overload_seconds")) return value < 1 ? 1 : (value > 300 ? 300 : value);
+    if (!strcmp(key, "comms_drop_seconds")) return value > 120 ? 120 : value;
+    if (!strcmp(key, "comms_delay_ms")) return value > 2000 ? 2000 : value;
+    if (!strcmp(key, "comms_loss_pct")) return value > 100 ? 100 : value;
+    if (!strcmp(key, "sensor_noise_pct")) return value > 100 ? 100 : value;
+    if (!strcmp(key, "camera_restart_ms")) return value > 30000 ? 30000 : value;
+    if (!strcmp(key, "flight_restart_ms")) return value > 30000 ? 30000 : value;
+    if (!strcmp(key, "deadline_budget_us")) return value < 100 ? 100 : (value > 100000 ? 100000 : value);
+    return 0;
+}
+
 /* ---------------- the world (nature plus faults) ---------------- */
 
 static float rnd(sr_world_t *w)                     /* -1..1, repeatable */
@@ -78,24 +93,38 @@ void sr_world_step(sr_world_t *w, const float u[3], int isolate, float dt)
     else if (len3(w->p) > 250.0f)           w->outcome = SR_LOST;
 }
 
+void sr_world_inject_upset(sr_world_t *w, int ticks)
+{
+    if (ticks > (int)w->upset_left) w->upset_left = (uint32_t)ticks;
+}
+
+void sr_world_set_sensor_fault(sr_world_t *w, uint32_t on)
+{
+    w->sensor_fault_on = on ? 1u : 0u;
+}
+
+void sr_world_set_sensor_noise(sr_world_t *w, uint32_t pct)
+{
+    w->sensor_noise_pct = pct > 100u ? 100u : pct;
+}
+
 uint32_t sr_world_sense(sr_world_t *w, sr_sensor_t *s)
 {
     uint32_t faults = 0;
     memcpy(s->p, w->p, sizeof s->p);
     memcpy(s->v, w->v, sizeof s->v);
-    if (w->level >= 2) {
+    if (w->level >= 2 || w->sensor_noise_pct > 0) {
         faults |= SR_FAULT_NOISE;
-        for (int i = 0; i < 3; i++) { s->p[i] += rnd(w) * 0.6f; s->v[i] += rnd(w) * 0.06f; }
+        float scale = w->sensor_noise_pct > 0 ? (float)w->sensor_noise_pct / 100.0f : 1.0f;
+        for (int i = 0; i < 3; i++) { s->p[i] += rnd(w) * 0.6f * scale; s->v[i] += rnd(w) * 0.06f * scale; }
     }
-    if (w->level == 3) {
-        if (!w->upset_left && (w->rng % 300u) == 7u) w->upset_left = 15;
-        if (w->upset_left) {                        /* radiation upset */
-            w->upset_left--;
-            faults |= SR_FAULT_UPSET;
-            s->p[0] += 40.0f; s->p[1] += 55.0f;
-        }
-        if (w->t > 12.0f && !w->stuck_closed) faults |= SR_FAULT_STUCK;
+    if ((w->level == 3 || w->sensor_fault_on) && !w->upset_left && (w->rng % 300u) == 7u) w->upset_left = 15;
+    if (w->upset_left) {                            /* radiation upset (random at level 3, or injected) */
+        w->upset_left--;
+        faults |= SR_FAULT_UPSET;
+        s->p[0] += 40.0f; s->p[1] += 55.0f;
     }
+    if (w->level == 3 && w->t > 12.0f && !w->stuck_closed) faults |= SR_FAULT_STUCK;
     return faults;
 }
 
@@ -181,4 +210,59 @@ uint32_t sr_flight_step(sr_flight_t *f, const sr_sensor_t *s, const sr_pilot_t *
         f->p[i] += f->v[i] * dt;
     }
     return alarms;
+}
+
+/* ---------------- the service job (contract 1: deorbit) ---------------- */
+
+void sr_job_reset(sr_job_t *j) { memset(j, 0, sizeof *j); }
+
+int sr_job_step(sr_job_t *j, int docked, uint32_t flags, float world_fuel, float dt)
+{
+    if (!docked) { sr_job_reset(j); return j->phase; }     /* new approach: start the books again */
+    if (j->phase == SR_JOB_NONE) j->phase = SR_JOB_READY;
+    if (j->phase == SR_JOB_DONE || j->phase == SR_JOB_FAILED) return j->phase;
+
+    if (!(flags & SR_CMD_JOB)) { j->phase = SR_JOB_READY; return j->phase; }   /* paused */
+
+    j->phase = SR_JOB_BURN;
+    j->dv += SR_JOB_ACC * dt;
+    j->fuel_used += SR_JOB_FUEL_RATE * dt;
+    if (world_fuel - j->fuel_used <= 0.0f) { j->fuel_used = world_fuel; j->phase = SR_JOB_FAILED; }
+    else if (j->dv >= SR_JOB_DV)           { j->dv = SR_JOB_DV;         j->phase = SR_JOB_DONE; }
+    return j->phase;
+}
+
+float sr_job_progress(const sr_job_t *j)
+{
+    float p = j->dv / SR_JOB_DV;
+    return p < 0.0f ? 0.0f : (p > 1.0f ? 1.0f : p);
+}
+
+void sr_repair_reset(sr_repair_t *r) { memset(r, 0, sizeof *r); r->phase = SR_REPAIR_NONE; }
+
+int sr_repair_step(sr_repair_t *r, int docked, uint32_t flags, float dt)
+{
+    if (!docked) { sr_repair_reset(r); return r->phase; }
+    if (r->phase == SR_REPAIR_NONE) r->phase = SR_REPAIR_READY;
+    if (r->phase == SR_REPAIR_DONE || r->phase == SR_REPAIR_FAILED) return r->phase;
+
+    int advance = (flags & SR_CMD_REPAIR_STEP) != 0;
+    if (flags & SR_CMD_REPAIR_AUTO) {
+        r->step_hold += dt;
+        if (r->step_hold >= 0.75f) { r->step_hold = 0.0f; advance = 1; }
+    }
+    if (advance) {
+        r->phase++;
+        if (r->phase > SR_REPAIR_VERIFY) r->phase = SR_REPAIR_DONE;
+    }
+    r->progress = sr_repair_progress(r);
+    return r->phase;
+}
+
+float sr_repair_progress(const sr_repair_t *r)
+{
+    if (r->phase <= SR_REPAIR_READY) return 0.0f;
+    if (r->phase >= SR_REPAIR_DONE) return 1.0f;
+    float p = ((float)(r->phase - SR_REPAIR_READY)) / 7.0f;
+    return p < 0.0f ? 0.0f : (p > 1.0f ? 1.0f : p);
 }
