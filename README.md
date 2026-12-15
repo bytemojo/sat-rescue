@@ -20,7 +20,7 @@ In a Windows command prompt after `qnxsdp-env.bat`:
     build.bat
     scp -o MACs=hmac-sha2-256 bin\world bin\flight bin\bridge bin\supervisor bin\camera bin\hog start.sh stop.sh root@192.168.208.128:~/
 
-SSH requires `-o MACs=hmac-sha2-256`. To avoid repeating the key/password prompt, add the Windows public key to `/root/.ssh/authorized_keys` on the VM.
+SSH/SCP require `-o MACs=hmac-sha2-256 -o PubkeyAuthentication=no`. To avoid repeating the key/password prompt, add the Windows public key to `/root/.ssh/authorized_keys` on the VM.
 
 Start in a persistent QNX terminal:
 
@@ -36,9 +36,18 @@ Stop and redeploy later:
 Start the host relay in a second Windows terminal:
 
     cd /d C:\sat-rescue
-    node host\relay.js 192.168.208.128 .
+    node host\relay.js 192.168.208.128
 
 Open http://localhost:8080.
+
+## Tutorial
+[Keep a control loop alive on QNX 8.0](docs/codelab.md): heartbeats, death detection, restart and priority.
+
+## Autopilot and views
+- **T**: the flight process guides the robot to the port from its filtered estimate and closes a stuck thruster
+  valve. Any thrust key takes control back. Autopilot docks are not saved as best times.
+- **C**: follow, orbital, cockpit and inspection views. The two onboard views show no signal while the camera
+  process is down.
 
 ## Chaos lab
 - **K** kills the camera process. flight is told by the kernel (disconnect pulse); supervisor restarts it after a deliberate 1.5 s.

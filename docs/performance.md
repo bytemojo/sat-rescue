@@ -1,5 +1,8 @@
 # QNX Performance Measurements
 
+These are the results of a single run inside a virtual machine. They show the effect of priority; they are
+not a hardware benchmark.
+
 Test environment:
 
 - QNX 8.0 VM in VMware
