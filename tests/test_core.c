@@ -79,6 +79,22 @@ int main(void)
         if (off) assert(w.outcome == SR_CRASHED); else assert(w.outcome != SR_CRASHED);
     }
 
+    /* the autopilot alone docks on every difficulty, with no pilot input */
+    for (int level = 1; level <= 3; level++) {
+        sr_world_reset(&w, level); sr_flight_reset(&f);
+        uint32_t al = 0;
+        for (int k = 0; k < 50 * 400 && w.outcome == SR_FLYING; k++) {
+            sr_sensor_t s; sr_world_sense(&w, &s);
+            sr_pilot_t c = { {0,0,0}, SR_CMD_AUTO, level };
+            al = sr_flight_step(&f, &s, &c, u, 0.02f);
+            assert(al & SR_ALARM_AUTO);
+            int iso = (al & SR_ALARM_THRUSTER) != 0;
+            sr_world_step(&w, u, iso, 0.01f); sr_world_step(&w, u, iso, 0.01f);
+        }
+        printf("autopilot level %d: outcome %d after %.0f s, fuel %.0f%%\n", level, w.outcome, w.t, w.fuel);
+        assert(w.outcome == SR_DOCKED);
+    }
+
     assert(!sr_pilot_valid(&(sr_pilot_t){ {NAN,0,0}, 0, 1 }));
     assert(!sr_pilot_valid(&(sr_pilot_t){ {0,0,0}, 0, 9 }));
     sr_pilot_msg_t m;

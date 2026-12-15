@@ -76,7 +76,7 @@ int main(void)
             ex.type = SR_MSG_EXCHANGE;
             memcpy(ex.u, st.u, sizeof ex.u);
             ex.level = cmd.level;
-            ex.isolate = (cmd.flags & SR_CMD_ISOLATE) && (st.alarms & SR_ALARM_THRUSTER);
+            ex.isolate = (cmd.flags & (SR_CMD_ISOLATE | SR_CMD_AUTO)) && (st.alarms & SR_ALARM_THRUSTER);
             ex.restart = (cmd.flags & SR_CMD_RESTART) != 0;
             pilot.flags &= ~SR_CMD_RESTART;                   /* one-shot */
 
@@ -111,6 +111,7 @@ int main(void)
             continue;
         }
         if (msg.type == _IO_CONNECT) { MsgReply(rcvid, EOK, NULL, 0); continue; }
+        if (msg.type == SR_MSG_QUERY) { MsgReply(rcvid, EOK, &st, sizeof st); continue; }
         if (msg.type != SR_MSG_PILOT || (size_t)info.msglen < sizeof msg.pm) { MsgError(rcvid, ENOSYS); continue; }
 
         int switch_mode = -1;

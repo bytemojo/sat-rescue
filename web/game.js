@@ -8,7 +8,7 @@ const v3 = (p, out = new THREE.Vector3()) => out.set(p[2], p[0], -p[1]);
 
 // ---------- link ----------
 const keys = new Set();
-const USED = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyF', 'KeyR', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'Digit1', 'Digit2', 'Digit3', 'KeyK', 'KeyO', 'KeyP', 'KeyV', 'Escape'];
+const USED = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyF', 'KeyR', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'Digit1', 'Digit2', 'Digit3', 'KeyK', 'KeyO', 'KeyP', 'KeyV', 'KeyT', 'KeyC', 'KeyG', 'Escape'];
 let ws, seq = 0, level = 1, state = null, lastMsg = 0;
 let flat = false, stressUntil = 0, stressMode = 0, restart = false, dockedAt = 0;
 
@@ -38,9 +38,31 @@ addEventListener('keydown', (e) => {
   if (e.code === 'KeyK') chaos(1);
   if (e.code === 'KeyO') chaos(2);
   if (e.code === 'KeyP') toggleFlat();
-  if (e.code === 'KeyR') restart = true;
+  if (e.code === 'KeyR') { restart = true; autoUsed = auto; }
+  if (e.code === 'KeyT') setAuto(!auto);
+  if (e.code === 'KeyC') nextView();
+  if (e.code === 'KeyG') toggleGuide();
+  if (MOVES.includes(e.code)) setAuto(false);       // any thrust key takes control back
 });
 addEventListener('keyup', (e) => keys.delete(e.code));
+
+// Autopilot runs in the flight computer; this only asks for it.
+const MOVES = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'];
+let auto = false, autoUsed = false;
+function setAuto(on) {
+  auto = on;
+  if (on) autoUsed = true;
+  $('auto').textContent = `T \u00b7 Autopilot ${on ? 'ON' : 'OFF'}`;
+  $('auto').classList.toggle('on', on);
+}
+const VIEWS = ['Follow', 'Orbital', 'Cockpit', 'Inspection'];
+let view = 0;
+function nextView() {
+  view = (view + 1) % VIEWS.length;
+  $('view').textContent = `C \u00b7 View: ${VIEWS[view]}`;
+}
+$('auto').onclick = (e) => { setAuto(!auto); e.target.blur(); };
+$('view').onclick = (e) => { nextView(); e.target.blur(); };
 addEventListener('blur', () => keys.clear());
 
 // ---------- menu, progress, achievements ----------
@@ -153,6 +175,8 @@ function start(m, d, a) {
   save.last = { m, d, a };
   store();
   restart = true;
+  setAuto(false);
+  autoUsed = false;
   inMenu = false;
   document.body.classList.remove('menu');
   $('menu').hidden = true;
@@ -160,6 +184,7 @@ function start(m, d, a) {
 }
 
 function recordDock(s) {
+  if (autoUsed) return;                             // autopilot docks do not count as yours
   const got = ['first', s.level === 2 && 'noise', s.level === 3 && 'calm', s.fuel > 60 && 'saver', s.camera_crashes > 0 && 'blind', !assist && 'nonet'];
   for (const x of got) if (x && !save.awards.includes(x)) save.awards.push(x);
   const key = `${mission}-${s.level}-${assist ? 1 : 0}`;
@@ -194,7 +219,7 @@ setInterval(() => {
   const up = axis(['ArrowUp'], ['ArrowDown']);
   const fwd = axis(['KeyW'], ['KeyS']);
   const right = axis(['KeyD', 'ArrowRight'], ['KeyA', 'ArrowLeft']);
-  const flags = (keys.has('Space') ? 1 : 0) | (keys.has('KeyF') ? 2 : 0) | (restart ? 4 : 0) | (flat ? 8 : 0) | (assist ? 0 : 16);
+  const flags = (keys.has('Space') ? 1 : 0) | (keys.has('KeyF') ? 2 : 0) | (restart ? 4 : 0) | (flat ? 8 : 0) | (assist ? 0 : 16) | (auto ? 32 : 0);
   restart = false;
   ws.send(`P ${++seq} ${up} ${fwd} ${right} ${flags} ${level}`);
 }, 1000 / 30);
@@ -482,6 +507,83 @@ function drawAim(p) {
   aim.fillStyle = '#8b9ab8'; aim.fillText('YOU vs PORT', 4, 12);
 }
 
+// ---------- guide path: a halo corridor along the recommended approach ----------
+// Display only: it traces the same approach rule the autopilot uses. Nothing here steers.
+let guideOn = true;
+function toggleGuide() {
+  guideOn = !guideOn;
+  $('guide').classList.toggle('on', guideOn);
+  $('guide').setAttribute('aria-pressed', String(guideOn));
+}
+$('guide').onclick = (e) => { toggleGuide(); e.currentTarget.blur(); };
+const guidePts = (() => {
+  const p = [9, -80, -11], pts = [];               // same start as the backend
+  for (let i = 0; i < 4000; i++) {
+    if (i % 5 === 0) pts.push([...p]);
+    const dist = Math.hypot(p[0], p[1] - PORT_Y, p[2]);
+    if (dist < 0.9) break;
+    const off = Math.hypot(p[0], p[2]);
+    let aimY = off > 0.5 && p[1] > -14 ? -10 : PORT_Y;
+    if (off > 1.5 && p[1] > -25) aimY = -20;
+    const want = [-0.15 * p[0], Math.min(0.9, 0.06 * (aimY - p[1])), -0.15 * p[2]];
+    if (aimY === PORT_Y && p[1] > -8) want[1] = 0.14;
+    const cap = Math.min(1, 0.8 * (0.18 + 0.03 * dist) / Math.hypot(...want));
+    for (let k = 0; k < 3; k++) p[k] += want[k] * cap * 0.2;
+  }
+  pts.push([0, PORT_Y, 0]);
+  return pts;
+})();
+const corridor = (p) => 1 + 0.085 * Math.hypot(p[0], p[1] - PORT_Y, p[2]);   // wide far out, tight at the port
+
+const halo = new THREE.Group();
+scene.add(halo);
+const glowMat = (opacity) => new THREE.MeshBasicMaterial({ color: 0x3fb8ff, transparent: true, opacity, blending: THREE.AdditiveBlending, depthWrite: false });
+const coreMat = glowMat(0.55), softMat = glowMat(0.13);
+const railMat = new THREE.LineBasicMaterial({ color: 0x3fb8ff, transparent: true, opacity: 0.22, blending: THREE.AdditiveBlending, depthWrite: false });
+const rings = [], rails = [[], [], [], []], ahead = new THREE.Vector3(0, 0, 1);
+let run = 3;
+for (let i = 1; i < guidePts.length; i++) {
+  const a = v3(guidePts[i - 1]), b = v3(guidePts[i]);
+  run += a.distanceTo(b);
+  if (run < 4) continue;
+  run = 0;
+  const r = corridor(guidePts[i]), along = b.clone().sub(a).normalize();
+  const ring = new THREE.Group();
+  ring.add(new THREE.Mesh(new THREE.TorusGeometry(r, 0.025 + r * 0.004, 8, 64), coreMat),
+    new THREE.Mesh(new THREE.TorusGeometry(r, 0.12 + r * 0.02, 8, 64), softMat));
+  ring.position.copy(b);
+  ring.quaternion.setFromUnitVectors(ahead, along);
+  ring.userData.at = i;
+  halo.add(ring);
+  rings.push(ring);
+  [[1, 0], [0, 1], [-1, 0], [0, -1]].forEach(([x, y], k) => rails[k].push(new THREE.Vector3(x * r, y * r, 0).applyQuaternion(ring.quaternion).add(b)));
+}
+for (const pts of rails) halo.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), railMat));
+
+// how far the robot is from the path, compared with the corridor width there
+const seg = new THREE.Line3(), here = new THREE.Vector3(), near = new THREE.Vector3(), wa = new THREE.Vector3(), wb = new THREE.Vector3();
+function offPath(p) {
+  v3(p, here);
+  let best = Infinity, at = 0;
+  for (let i = 1; i < guidePts.length; i++) {
+    seg.set(v3(guidePts[i - 1], wa), v3(guidePts[i], wb));
+    const d = seg.closestPointToPoint(here, true, near).distanceTo(here);
+    if (d < best) { best = d; at = i; }
+  }
+  return { d: best, ratio: best / corridor(guidePts[at]), at };
+}
+function updateGuide(now) {
+  halo.visible = guideOn && !inMenu;
+  if (!state) return;
+  const { d, ratio, at } = offPath(state.p);
+  const color = ratio < 0.7 ? 0x3fb8ff : ratio < 1 ? 0xffb23f : 0xff4d5e;
+  for (const m of [coreMat, softMat, railMat]) m.color.setHex(color);
+  coreMat.opacity = 0.5 + 0.12 * Math.sin(now / 350);
+  for (const r of rings) r.visible = r.userData.at > at;          // only the way still ahead
+  $('path').textContent = `${d.toFixed(1)} m \u00b7 ${ratio < 0.7 ? 'ON PATH' : ratio < 1 ? 'DRIFTING' : 'OFF PATH'}`;
+  $('path').style.color = `#${color.toString(16).padStart(6, '0')}`;
+}
+
 const err = (a, b) => `${Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]).toFixed(2)} m`;
 const goal = new THREE.Vector3(), look = new THREE.Vector3();
 let prev = performance.now(), shown = 0;
@@ -521,6 +623,25 @@ function draw(now) {
     camera.position.set(b.x + 1.0 + a, b.y + 0.55, b.z - 4.4);
     camera.lookAt(b.x + 1.45, b.y + 0.12, b.z);
   }
+  // chosen view; the two onboard ones go dark when the camera process on QNX is down
+  let fov = 55;
+  const onboard = !inMenu && view >= 2;
+  if (!inMenu && view === 1) {
+    const a = 0.9 + 0.25 * Math.sin(now / 9000), r = Math.max(30, bot.position.length() * 0.9);
+    camera.position.set(bot.position.x * 0.5 + r * Math.sin(a), bot.position.y * 0.5 + r * 0.45, bot.position.z * 0.5 + r * Math.cos(a));
+    camera.lookAt(look.set(bot.position.x * 0.5, bot.position.y * 0.5, bot.position.z * 0.5));
+  } else if (onboard) {
+    camera.position.set(bot.position.x, bot.position.y + 1.25, bot.position.z - 0.9);
+    if (view === 2) camera.lookAt(look.set(bot.position.x, bot.position.y + 0.6, bot.position.z - 20));
+    else {                                           // zoom so the satellite fills the frame
+      camera.lookAt(look.set(0, 0, 0));
+      fov = Math.min(55, Math.max(12, 2 * Math.atan(11 / camera.position.length()) * 180 / Math.PI));
+    }
+  }
+  if (camera.fov !== fov) { camera.fov = fov; camera.updateProjectionMatrix(); }
+  bot.visible = !onboard;
+  $('nosig').hidden = !(onboard && state && state.camera_ok !== 1);
+  updateGuide(now);
   renderer.render(scene, camera);
 
   if (!fresh || now - shown < 100) return;
@@ -550,15 +671,16 @@ function draw(now) {
   // next level a few seconds after a successful dock
   if (outcome !== 1) dockedAt = 0;
   else if (!inMenu && !dockedAt) { dockedAt = now; recordDock(state); }
-  else if (!inMenu && mission < 3 && lv === level && now - dockedAt > 4000) { mission++; setLevel(Math.min(3, lv + 1)); restart = true; dockedAt = 0; }
+  else if (!inMenu && mission < 3 && lv === level && now - dockedAt > 4000) { mission++; setLevel(Math.min(3, lv + 1)); restart = true; autoUsed = auto; dockedAt = 0; }
   const live = state.source === 'qnx';
   for (const id of ['priority', 'exec_us', 'jitter_us', 'jitter_max_us', 'misses', 'world_ipc_us', 'ipc_us']) {
     $(id).textContent = live ? state[id] + (id.endsWith('_us') ? ' \u00b5s' : '') : 'n/a';
   }
   $('alert').textContent = [
     alarms & 4 ? 'WORLD LINK LOST' : '',
+    alarms & 8 ? `AUTOPILOT: ${live ? 'QNX FLIGHT COMPUTER' : 'TEST SERVER'} IS FLYING` : '',
     alarms & 2 ? 'COLLISION GUARD HAS CONTROL: TOO FAST' : '',
-    alarms & 1 ? 'THRUSTER FAULT: PRESS F TO CLOSE THE VALVE' : '',
+    alarms & 1 ? (alarms & 8 ? 'THRUSTER FAULT: AUTOPILOT IS CLOSING THE VALVE' : 'THRUSTER FAULT: PRESS F TO CLOSE THE VALVE') : '',
     faults & 4 ? 'RADIATION: SENSOR READING CORRUPTED' : '',
   ].filter(Boolean).join('\n');
   $('result').textContent = ['',

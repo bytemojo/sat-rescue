@@ -8,4 +8,5 @@ set CC=qcc -Vgcc_ntox86_64 -Wall -Wextra -O2 -Ibackend/common
 %CC% backend/supervisor/supervisor.c -o bin/supervisor || exit /b 1
 %CC% backend/camera/camera.c -o bin/camera || exit /b 1
 %CC% backend/hog/hog.c -o bin/hog || exit /b 1
-echo Built 6 programs in bin
+%CC% backend/status/status.c -o bin/status -lm || exit /b 1
+echo Built 7 programs in bin

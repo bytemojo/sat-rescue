@@ -103,6 +103,26 @@ uint32_t sr_world_sense(sr_world_t *w, sr_sensor_t *s)
 
 void sr_flight_reset(sr_flight_t *f) { memset(f, 0, sizeof *f); }
 
+/* Autopilot guidance, from the filtered estimate only (never the world's truth):
+ * first line up behind the docking port, then close slowly along the port axis. */
+static void guide(const sr_flight_t *f, float u_out[3])
+{
+    float off = sqrtf(f->p[0]*f->p[0] + f->p[2]*f->p[2]);
+    float goal_y = off > 0.5f && f->p[1] > -14.0f ? -10.0f : SR_PORT_Y;
+    if (off > 1.5f && f->p[1] > -25.0f) goal_y = -20.0f;
+
+    float want[3] = { -0.15f * f->p[0], 0.06f * (goal_y - f->p[1]), -0.15f * f->p[2] };
+    if (want[1] > 0.9f) want[1] = 0.9f;
+    if (goal_y == SR_PORT_Y && f->p[1] > -8.0f) want[1] = 0.14f;
+
+    float to[3] = { f->p[0], f->p[1] - SR_PORT_Y, f->p[2] };
+    float limit = 0.8f * (0.18f + 0.03f * len3(to)), speed = len3(want);  /* stay under the guard */
+    for (int i = 0; i < 3; i++) {
+        if (speed > limit) want[i] *= limit / speed;
+        u_out[i] = clamp1(8.0f * (want[i] - f->v[i]) - f->d[i] / SR_THRUST);
+    }
+}
+
 uint32_t sr_flight_step(sr_flight_t *f, const sr_sensor_t *s, const sr_pilot_t *c,
                         float u_out[3], float dt)
 {
@@ -142,10 +162,12 @@ uint32_t sr_flight_step(sr_flight_t *f, const sr_sensor_t *s, const sr_pilot_t *
     if (c->flags & SR_CMD_HOLD)
         for (int i = 0; i < 3; i++) u_out[i] = clamp1((-0.8f*f->v[i] - a[i] - f->d[i]) / SR_THRUST);
 
+    if (c->flags & SR_CMD_AUTO) { guide(f, u_out); alarms |= SR_ALARM_AUTO; }
+
     /* 4. Collision guard: limit closing speed, tighter as the gap shrinks. */
     float to[3] = { f->p[0], f->p[1] - SR_PORT_Y, f->p[2] };
     float dist = len3(to);
-    if (!(c->flags & SR_CMD_NOASSIST) && dist > 0.1f && dist < 90.0f) {
+    if ((!(c->flags & SR_CMD_NOASSIST) || (c->flags & SR_CMD_AUTO)) && dist > 0.1f && dist < 90.0f) {
         float closing = -(to[0]*f->v[0] + to[1]*f->v[1] + to[2]*f->v[2]) / dist;
         if (closing > 0.18f + 0.03f * dist) {
             alarms |= SR_ALARM_GUARD;

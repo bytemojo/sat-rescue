@@ -54,7 +54,7 @@ int main(void)
                 sr_sensor_t sn;
                 st.faults = sr_world_sense(&w, &sn);
                 st.alarms = sr_flight_step(&f, &sn, &pilot, st.u, 0.02f);
-                int iso = (pilot.flags & SR_CMD_ISOLATE) && (st.alarms & SR_ALARM_THRUSTER);
+                int iso = (pilot.flags & (SR_CMD_ISOLATE | SR_CMD_AUTO)) && (st.alarms & SR_ALARM_THRUSTER);
                 sr_world_step(&w, st.u, iso, 0.01f);
                 sr_world_step(&w, st.u, iso, 0.01f);
                 memcpy(st.p, w.p, sizeof st.p); memcpy(st.v, w.v, sizeof st.v);

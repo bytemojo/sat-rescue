@@ -34,6 +34,19 @@ modular hardware screens. Put them under "What's next".
 ## Fixed in chunk 1
 - deploy.bat had become an empty file in the repo; restored. README stray "." removed. VM caveat added.
 
+## Priority list (Lenny: work down it one at a time, do not discuss time)
+1. Autopilot + cameras on QNX (written). 2. /dev/satrescue resource manager (written, never compiled by qcc).
+3. Kill flight process: supervisor restarts it, robot holds. 4. Live deadline-miss graph. 5. Restyle in-game HUD.
+6. Briefing + score card. 7. Robot polish. 8. Generated sound. 9. Power module repair task. 10. Online demo,
+labelled browser-only. Skip webcam gestures and rotation. After each: build on QNX, commit, then the next.
+
+Added after item 1: blue guide-path halo (key G), browser only, tested with the test server.
+
+## Future todo (near the final step, visual polish)
+- Make the satellites model-accurate: research public references for a space telescope (Grandpa Scope) and a
+  geostationary comms satellite (Naija Eagle) and match their real proportions, panels, dishes and antennas.
+  Keep the nicknames and cute eyes. No logos, trademark names or third-party 3D models.
+
 ## Submission needs
 Public repo + open licence (done), build/run instructions with QNX 8.0, target (x86_64 VMware VM),
 toolchain (qcc -Vgcc_ntox86_64), text description, video, category, list of QNX files/functions

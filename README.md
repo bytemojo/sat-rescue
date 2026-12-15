@@ -18,9 +18,9 @@ QNX SDP 8.0, x86_64 virtual machine (VMware), `qcc -Vgcc_ntox86_64`.
 In a Windows command prompt after `qnxsdp-env.bat`:
 
     build.bat
-    scp -o MACs=hmac-sha2-256 bin\world bin\flight bin\bridge bin\supervisor bin\camera bin\hog start.sh stop.sh root@192.168.208.128:~/
+    scp -o MACs=hmac-sha2-256 bin\world bin\flight bin\bridge bin\supervisor bin\camera bin\hog bin\status start.sh stop.sh root@192.168.208.128:~/
 
-SSH/SCP require `-o MACs=hmac-sha2-256 -o PubkeyAuthentication=no`. To avoid repeating the key/password prompt, add the Windows public key to `/root/.ssh/authorized_keys` on the VM.
+SSH requires `-o MACs=hmac-sha2-256`. To avoid repeating the key/password prompt, add the Windows public key to `/root/.ssh/authorized_keys` on the VM.
 
 Start in a persistent QNX terminal:
 
@@ -49,6 +49,10 @@ Open http://localhost:8080.
 - **C**: follow, orbital, cockpit and inspection views. The two onboard views show no signal while the camera
   process is down.
 
+## Telemetry as a file
+`status` is a QNX resource manager. On the QNX machine run `cat /dev/satrescue` to read the flight
+computer's live state. It is read only.
+
 ## Chaos lab
 - **K** kills the camera process. flight is told by the kernel (disconnect pulse); supervisor restarts it after a deliberate 1.5 s.
 - **O** starts CPU-bound processes at priority 10 for 20 s.
@@ -63,6 +67,7 @@ Open http://localhost:8080.
 | MsgSendPulse (heartbeat) | backend/camera/camera.c |
 | _PULSE_CODE_DISCONNECT (death detection) | backend/flight/flight.c |
 | posix_spawn, waitpid, kill (restart, chaos) | backend/supervisor/supervisor.c |
+| resmgr_attach, iofunc_*, dispatch_* (/dev/satrescue) | backend/status/status.c |
 
 ## Simplifications
 Motion uses the Clohessy-Wiltshire equations with the orbital rate multiplied by 5 so drift is visible.

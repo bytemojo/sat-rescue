@@ -15,6 +15,7 @@
 #define SR_CMD_RESTART 0x4u
 #define SR_CMD_FLAT    0x8u     /* overload experiment: give up priority      */
 #define SR_CMD_NOASSIST 0x10u   /* pilot switched the collision guard off     */
+#define SR_CMD_AUTO     0x20u   /* flight computer guides the robot itself    */
 
 #define SR_FAULT_NOISE   0x1u
 #define SR_FAULT_STUCK   0x2u
@@ -23,6 +24,7 @@
 #define SR_ALARM_THRUSTER 0x1u  /* flight computer detected unexplained thrust */
 #define SR_ALARM_GUARD    0x2u  /* collision guard is overriding the pilot     */
 #define SR_ALARM_NO_WORLD 0x4u
+#define SR_ALARM_AUTO     0x8u  /* status: autopilot is flying               */
 
 enum { SR_FLYING = 0, SR_DOCKED, SR_CRASHED, SR_LOST };
 

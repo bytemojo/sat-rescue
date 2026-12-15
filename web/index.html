@@ -10,7 +10,7 @@
   canvas { display:block }
   .box { position:fixed; background:#04101fb8; border:0; border-top:1px solid #4aa8ff77; border-radius:0; padding:10px 14px; font-variant-numeric:tabular-nums }
   #badge { top:12px; left:12px; font-weight:700; letter-spacing:.08em }
-  #levels { top:62px; left:12px }
+  #levels { top:62px; left:12px; width:300px }
   button { background:none; color:#8b9ab8; border:1px solid #243049; border-radius:5px; padding:4px 10px; cursor:pointer; font:inherit }
   button.on { color:#04121a; background:#4fe0d0; border-color:#4fe0d0; font-weight:700 }
   #nav { bottom:12px; left:12px; min-width:270px }
@@ -71,15 +71,22 @@
   .rail { position:absolute; height:1px; background:linear-gradient(90deg,#4aa8ff66,#4aa8ff11); pointer-events:none }
   .chip { position:absolute; border:1px solid #4aa8ff40; background:#0b2a4a30; pointer-events:none }
   #link { position:absolute; right:4vw; bottom:4vh; font-size:11px; letter-spacing:.3em; color:#58b4ee }
+  #nosig { position:fixed; inset:0; display:flex; align-items:center; justify-content:center; background:#000; color:#ff4d5e; font-weight:800; letter-spacing:.2em }
+  #nosig[hidden], body.menu #nosig { display:none }
+  #guide svg { width:16px; height:16px; vertical-align:-3px; margin-right:4px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round }
+  #guide.on .slash { display:none }
   #menu[hidden], #raw[hidden], #sheet[hidden], #items[hidden] { display:none }
-  #raw { position:fixed; top:110px; left:12px; z-index:4; max-height:52vh; overflow:auto; font:11px/1.35 ui-monospace,monospace; white-space:pre }
+  #raw { position:fixed; top:190px; left:12px; z-index:4; max-height:52vh; overflow:auto; font:11px/1.35 ui-monospace,monospace; white-space:pre }
 </style>
 </head>
 <body>
 <div class="box" id="badge">DISCONNECTED</div>
-<div class="box" id="levels"><button data-l="1" class="on">1 Cadet</button> <button data-l="2">2 Pilot: noise</button> <button data-l="3">3 Emergency</button></div>
+<div class="box" id="levels"><button data-l="1" class="on">1 Cadet</button> <button data-l="2">2 Pilot: noise</button> <button data-l="3">3 Emergency</button> <button id="auto">T &middot; Autopilot OFF</button> <button id="view">C &middot; View: Follow</button> <button id="guide" class="on" aria-pressed="true" title="Show or hide the visual guide (G)">
+<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="3"/><path class="slash" d="M4 20L20 4"/></svg>
+Visual guide</button></div>
 <div class="box" id="nav"><h2>Docking</h2><dl>
   <dt>Distance to port</dt><dd id="dist">-</dd>
+  <dt>From guide path</dt><dd id="path">-</dd>
   <dt>Closing speed</dt><dd id="closing">-</dd>
   <dt>Safe limit here</dt><dd id="limit">-</dd>
   <dt>Fuel</dt><dd id="fuel">-</dd>
@@ -116,10 +123,11 @@
   <div id="wheel" hidden></div>
   <div id="link"></div>
 </div>
+<div id="nosig" hidden>ONBOARD CAMERA: NO SIGNAL</div>
 <div id="alert"></div>
 <div id="result"></div>
 <canvas class="box" id="aim" width="150" height="150"></canvas>
-<div id="keys">W/S forward, back &middot; A/D left, right &middot; &uarr;/&darr; up, down &middot; Space hold &middot; F close faulty valve &middot; R restart &middot; 1-3 level &middot; K O P chaos &middot; V raw data &middot; Esc menu</div>
+<div id="keys">W/S forward, back &middot; A/D left, right &middot; &uarr;/&darr; up, down &middot; Space hold &middot; F close faulty valve &middot; R restart &middot; 1-3 level &middot; T autopilot &middot; C camera &middot; G guide &middot; K O P chaos &middot; V raw data &middot; Esc menu</div>
 <script type="module" src="game.js"></script>
 </body>
 </html>

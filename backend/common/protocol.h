@@ -8,6 +8,7 @@
 #define SR_MSG_EXCHANGE 0x0201          /* flight -> world  */
 #define SR_MSG_PILOT    0x0202          /* bridge -> flight */
 #define SR_MSG_CHAOS    0x0203          /* bridge -> supervisor */
+#define SR_MSG_QUERY    0x0204          /* status -> flight, read only */
 #define SR_SUPER_NAME   "satrescue/supervisor"
 #define SR_PULSE_CAMERA (_PULSE_CODE_MINAVAIL + 2)   /* camera heartbeat */
 
@@ -59,6 +60,7 @@ typedef struct {
     uint32_t camera_ok, camera_frames, camera_crashes, camera_down_ms, flat;
 } sr_state_msg_t;
 
+typedef struct { uint16_t type, reserved; } sr_query_msg_t;
 typedef struct { uint16_t type, action; } sr_chaos_msg_t;
 typedef struct { uint32_t action, ok, hogs; } sr_chaos_reply_t;
 #endif
