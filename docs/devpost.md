@@ -12,8 +12,8 @@ sensor lies, a thruster sticks or another program crashes. I wanted people to fe
 You fly a servicing robot to dock with three satellites. Difficulty adds real faults to the simulation: noisy
 sensors, radiation-corrupted readings and a stuck thruster. A chaos lab lets you kill the camera process or
 overload the CPU while you fly.
-<!-- AUTOPILOT: keep the next sentence only if it works on your VM -->
 Press T and the flight process on QNX docks by itself, using only its filtered sensor estimate.
+Camera views switch with C, including an inspection view that goes dark while the camera process is down.
 
 ## How it uses QNX 8.0
 - Separate processes for world, flight, bridge, supervisor and camera, talking by synchronous message passing.

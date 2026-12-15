@@ -23,9 +23,7 @@ Never claim anything works until it has run. Never invent measurements. No third
 ## Chunks, in order
 0. This handoff. DONE.
 1. DONE: docs/codelab.md (Best Codelab prize; its URL goes in the submission form field).
-2. WRITTEN, tested off QNX only: autopilot inside flight (flag 0x20, key T) + camera views (key C).
-   Build on QNX by 10:00.
-   If not working by 10:30, `git checkout .` and ship without it.
+2. DONE: autopilot inside flight (flag 0x20, key T) + camera views (key C), verified on QNX.
 3. Devpost text is drafted in docs/devpost.md. Video under 3 min, public on YouTube, must show it running on QNX. By 12:00.
 4. Devpost submission. By 15:00.
 Not doing: robot-arm repair, anchoring legs, robot redesign, rotation control, webcam gestures,
